@@ -4,24 +4,28 @@
 <link rel=stylesheet href="/assets/leaflet.css">
 <link rel=stylesheet href="/assets/uPlot.min.css">
 <style>
-:root{--bg:#0d0f14;--card:#161a22;--line:#262c38;--tx:#e6e9ef;--dim:#8b94a7;--gold:#f2b134;--adj:#6aa6ff;--ser:#c07bff}
-*{box-sizing:border-box}html,body{margin:0;height:100%}
-body{background:var(--bg);color:var(--tx);font:14px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
-header{display:flex;gap:14px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap}
-h1{font-size:17px;margin:0}h1 .o{color:var(--gold)}
-select{background:var(--card);color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font:inherit}
-.readout{display:flex;gap:16px;color:var(--dim);font-size:13px;flex-wrap:wrap;margin-left:auto}
+:root{--bg:#0d0f14;--card:#161a22;--line:#262c38;--tx:#e6e9ef;--dim:#8b94a7;--gold:#f2b134;--adj:#6aa6ff;--ser:#c07bff;--ok:#4ec98f}
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden}
+body{background:var(--bg);color:var(--tx);font:13px/1.45 system-ui,-apple-system,Segoe UI,sans-serif;display:flex;flex-direction:column;height:100vh}
+header{display:flex;gap:12px;align-items:center;padding:8px 14px;border-bottom:1px solid var(--line);flex-wrap:wrap;flex:0 0 auto}
+h1{font-size:15px;margin:0}h1 .o{color:var(--gold)}
+select,button,input[type=range]{font:inherit}
+select{background:var(--card);color:var(--tx);border:1px solid var(--line);border-radius:7px;padding:4px 8px}
+.readout{display:flex;gap:12px;color:var(--dim);margin-left:auto;flex-wrap:wrap}
 .readout b{color:var(--tx);font-variant-numeric:tabular-nums}
-.top{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line);height:58vh}
+.top{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line);flex:1 1 auto;min-height:0}
 #map{background:#0d0f14}
-.vid{background:var(--card);display:flex;align-items:center;justify-content:center;position:relative}
+.vid{background:#000;display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden}
 .vid video{width:100%;height:100%;object-fit:contain;background:#000}
-.vidph{color:var(--dim);text-align:center;padding:24px;font-size:13px;max-width:420px}
-.chart{padding:6px 10px 12px}
-.legend{display:flex;gap:14px;font-size:12px;color:var(--dim);padding:6px 16px}
-.legend i{display:inline-block;width:20px;height:3px;vertical-align:middle;margin-right:5px}
-.hint{color:var(--dim);font-size:12px;padding:0 16px 8px}
-.u-cursor-pt{border-color:var(--gold)!important}
+.vidph{color:var(--dim);text-align:center;padding:20px;font-size:12px;max-width:380px}
+.controls{display:flex;gap:10px;align-items:center;padding:6px 14px;border-top:1px solid var(--line);flex:0 0 auto;flex-wrap:wrap}
+.controls button{background:var(--gold);color:#111;border:0;border-radius:7px;padding:5px 12px;font-weight:700;cursor:pointer}
+.controls button.ghost{background:var(--card);color:var(--tx);border:1px solid var(--line);font-weight:600}
+.controls button.on{background:var(--ser);color:#111}
+.controls label{color:var(--dim);display:flex;gap:6px;align-items:center}
+.chart{flex:0 0 auto;height:28vh;padding:2px 8px 4px}
+.u-legend{font-size:11px}
+.hint{color:var(--dim);font-size:11px;padding:0 14px 4px;flex:0 0 auto}
 a{color:var(--adj)}
 </style></head><body>
 <header>
@@ -31,124 +35,144 @@ a{color:var(--adj)}
 </header>
 <div class=top>
   <div id=map></div>
-  <div class=vid id=vid>
-    <div class=vidph id=vidph>Dashcam video for this trip isn't uploaded yet.<br>
-      (VIOFO records 4K H.265 — needs a one-time transcode to browser-friendly H.264;
-      see the CLAUDE.md backlog. The panel is wired to seek by time once <code>drive.mp4</code> lands.)</div>
-  </div>
+  <div class=vid id=vid><div class=vidph id=vidph>loading&hellip;</div></div>
 </div>
-<div class=legend>
-  <span><i style="background:var(--gold)"></i>longitudinal g (accel/brake)</span>
-  <span><i style="background:var(--adj)"></i>lateral g (cornering)</span>
+<div class=controls>
+  <button id=play>&#9654; Play</button>
+  <label>speed <input id=spd type=range min=0.25 max=8 step=0.25 value=1 style=width:110px> <b id=spdv>1×</b></label>
+  <button id=norm class="ghost on">normalize</button>
+  <span class=dim style="color:var(--dim)">click the map or the legend · drag-select the chart to zoom (dbl-click resets)</span>
 </div>
 <div class=chart id=chart></div>
-<div class=hint>Hover the chart or click the map — the marker, readout, chart cursor (and, later, the video) all stay locked to one moment.</div>
+<div class=hint id=hint></div>
 
 <script src="/assets/leaflet.js"></script>
 <script src="/assets/uPlot.iife.min.js"></script>
 <script>
 const G = 9.80665;
-let map, track, marker, uplot, video = null;
-let gps = null, imu = null, t0 = 0;
+let map, track, marker, uplot, tripId = null;
+let D = null, t0 = 0, dur = 0, normalize = true;
+let video = null, segs = null, curSeg = -1;
+let playing = false, playT = 0, playSpeed = 1, lastFrame = 0;
 
 const $ = s => document.querySelector(s);
-async function txt(u){ const r = await fetch(u); if(!r.ok) throw new Error(u+" "+r.status); return r.text(); }
-async function json(u){ return JSON.parse(await txt(u)); }
+const txt = async u => { const r = await fetch(u); if(!r.ok) throw new Error(u+" "+r.status); return r.text(); };
+const json = async u => JSON.parse(await txt(u));
+function parseCSV(s){ const L=s.trim().split(/\r?\n/), h=L[0].split(","), ix={}; h.forEach((c,i)=>ix[c.trim()]=i);
+  const rows=[]; for(let k=1;k<L.length;k++) if(L[k]) rows.push(L[k].split(",")); return {ix,rows}; }
+const col=(c,n)=>{const i=c.ix[n]; return c.rows.map(r=>parseFloat(r[i]));};
+function nearest(a,x){ let lo=0,hi=a.length-1; if(x<=a[0])return 0; if(x>=a[hi])return hi;
+  while(lo<=hi){const m=(lo+hi)>>1; if(a[m]<x)lo=m+1; else hi=m-1;} return Math.abs(a[lo]-x)<Math.abs(a[hi]-x)?lo:hi; }
+function interpTo(xs,ys,gxs,gys){ // sample (gxs,gys) at each xs -> array
+  return xs.map(x=>{ const i=nearest(gxs,x);
+    let j=i, k=i; if(gxs[i]<x){k=Math.min(i+1,gxs.length-1);} else {j=Math.max(i-1,0);}
+    if(j===k) return gys[i]; const f=(x-gxs[j])/((gxs[k]-gxs[j])||1); return gys[j]+f*(gys[k]-gys[j]); }); }
 
-function parseCSV(s){
-  const lines = s.trim().split(/\r?\n/);
-  const head = lines[0].split(",");
-  const idx = {}; head.forEach((h,i)=>idx[h.trim()]=i);
-  const rows = [];
-  for(let k=1;k<lines.length;k++){ if(lines[k]) rows.push(lines[k].split(",")); }
-  return {idx, rows};
-}
-function col(csv, name){ const i = csv.idx[name]; return csv.rows.map(r=>parseFloat(r[i])); }
+// series: key, label, color, unit-scale (for non-normalized mode)
+const SERIES = [
+  {k:"long_g", label:"long g", c:"#f2b134", sc:"g"},
+  {k:"lat_g",  label:"lat g",  c:"#6aa6ff", sc:"g"},
+  {k:"vert_g", label:"vert g", c:"#4ec98f", sc:"g", off:true},
+  {k:"yaw",    label:"yaw °/s", c:"#c07bff", sc:"r", off:true},
+  {k:"speed",  label:"speed kph", c:"#e8875a", sc:"k"},
+];
 
-// nearest index in a sorted array (binary search)
-function nearest(arr, x){
-  let lo=0, hi=arr.length-1;
-  if(x<=arr[0]) return 0; if(x>=arr[hi]) return hi;
-  while(lo<=hi){ const m=(lo+hi)>>1; if(arr[m]<x) lo=m+1; else hi=m-1; }
-  return (Math.abs(arr[lo]-x) < Math.abs(arr[hi]-x)) ? lo : hi;
-}
-
-async function loadTrips(){
-  const t = await json("/api/trips");
-  $("#trip").innerHTML = t.trips.map(id=>`<option value="${id}">${id}</option>`).join("");
-  if(t.trips.length) loadTrip(t.trips[0]);
-}
+async function loadTrips(){ const t=await json("/api/trips");
+  $("#trip").innerHTML=t.trips.map(id=>`<option>${id}</option>`).join("");
+  if(t.trips.length) loadTrip(t.trips[0]); }
 
 async function loadTrip(id){
-  const g = parseCSV(await txt(`/api/trip/${id}/gps.csv`));
-  const m = parseCSV(await txt(`/api/trip/${id}/imu.csv`));
-  const tg = col(g,"ts"), lat = col(g,"lat"), lon = col(g,"lon"), spd = col(g,"speed_kph");
-  const tm = col(m,"ts"), ax = col(m,"ax"), ay = col(m,"ay");
-  t0 = Math.min(tg[0], tm[0]);
-  gps = { t: tg.map(v=>v-t0), lat, lon, spd };
-  imu = { t: tm.map(v=>v-t0), lg: ax.map(v=>v/G), la: ay.map(v=>v/G) };
+  tripId=id;
+  const g=parseCSV(await txt(`/api/trip/${id}/gps.csv`)), m=parseCSV(await txt(`/api/trip/${id}/imu.csv`));
+  const tg=col(g,"ts"),lat=col(g,"lat"),lon=col(g,"lon"),spd=col(g,"speed_kph");
+  const tm=col(m,"ts"),ax=col(m,"ax"),ay=col(m,"ay"),az=col(m,"az"),gz=col(m,"gz");
+  t0=Math.min(tg[0],tm[0]); dur=Math.max(tg[tg.length-1],tm[tm.length-1])-t0;
+  const t=tm.map(v=>v-t0);
+  D={ t, lat, lon, tgps:tg.map(v=>v-t0),
+      long_g:ax.map(v=>v/G), lat_g:ay.map(v=>v/G), vert_g:az.map(v=>v/G), yaw:gz,
+      speed:interpTo(t, spd, tg.map(v=>v-t0), spd) };
   drawMap(); drawChart();
-  try{ const s = await json(`/api/trip/${id}/session.json`);
-    $("#readout").dataset.trip = `${s.distance_km} km · ${s.max_speed_kph} kph max`; }catch(e){}
-  onTime(0);
+  await loadVideo(id);
+  try{ const s=await json(`/api/trip/${id}/session.json`);
+    $("#hint").innerHTML=`${s.distance_km} km · ${s.max_speed_kph} kph max · ${s.harsh_brake_events} hard brake(s) · ${s.harsh_corner_events} firm corner(s) — g's calibrated to the vehicle frame`; }catch(e){}
+  seekTo(0);
 }
 
 function drawMap(){
-  const pts = gps.lat.map((la,i)=>[la, gps.lon[i]]);
-  if(!map){
-    map = L.map("map",{zoomControl:true}).setView(pts[0],15);
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
-      {maxZoom:19, attribution:"&copy; OpenStreetMap"}).addTo(map);
-  }
-  if(track) track.remove(); if(marker) marker.remove();
-  track = L.polyline(pts,{color:"#f2b134",weight:3,opacity:.85}).addTo(map);
-  marker = L.circleMarker(pts[0],{radius:7,color:"#fff",weight:2,fillColor:"#c07bff",fillOpacity:1}).addTo(map);
+  const pts=D.lat.map((la,i)=>[la,D.lon[i]]);
+  if(!map){ map=L.map("map",{zoomControl:true}).setView(pts[0],15);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"&copy; OpenStreetMap"}).addTo(map); }
+  if(track)track.remove(); if(marker)marker.remove();
+  track=L.polyline(pts,{color:"#f2b134",weight:3,opacity:.85}).addTo(map);
+  marker=L.circleMarker(pts[0],{radius:7,color:"#fff",weight:2,fillColor:"#c07bff",fillOpacity:1}).addTo(map);
   map.fitBounds(track.getBounds(),{padding:[20,20]});
-  setTimeout(()=>map.invalidateSize(),150);   // grid-cell sizing: force a re-measure
-  map.off("click"); map.on("click", e=>{
-    // nearest GPS point to the click -> its time
-    let bi=0, bd=1e18;
-    for(let i=0;i<gps.lat.length;i++){
-      const d=(gps.lat[i]-e.latlng.lat)**2+(gps.lon[i]-e.latlng.lng)**2;
-      if(d<bd){bd=d;bi=i;}
-    }
-    onTime(gps.t[bi], true);
-  });
-}
+  setTimeout(()=>map.invalidateSize(),150);
+  map.off("click"); map.on("click",e=>{ let bi=0,bd=1e18;
+    for(let i=0;i<D.lat.length;i++){const d=(D.lat[i]-e.latlng.lat)**2+(D.lon[i]-e.latlng.lng)**2; if(d<bd){bd=d;bi=i;}}
+    seekTo(D.tgps[bi]); }); }
 
 function drawChart(){
-  if(uplot){ uplot.destroy(); uplot=null; }
-  const el = $("#chart");
-  const opts = {
-    width: el.clientWidth-4, height: Math.max(180, Math.round(window.innerHeight*0.26)),
-    scales:{ x:{time:false} },
-    series:[ {label:"t (s)"},
-      {label:"long g", stroke:"#f2b134", width:1.2},
-      {label:"lat g",  stroke:"#6aa6ff", width:1.2} ],
-    axes:[
-      {stroke:"#8b94a7",grid:{stroke:"#20242e"},ticks:{stroke:"#20242e"}},
-      {stroke:"#8b94a7",grid:{stroke:"#20242e"},ticks:{stroke:"#20242e"}} ],
-    cursor:{ points:{size:7}, y:false },
-    hooks:{ setCursor:[ u=>{ const i=u.cursor.idx; if(i!=null && imu) onTime(imu.t[i]); } ] },
-  };
-  uplot = new uPlot(opts, [imu.t, imu.lg, imu.la], el);
-}
+  if(uplot){uplot.destroy();uplot=null;}
+  const el=$("#chart");
+  const shown=SERIES.filter(s=>!s.off);
+  const data=[D.t, ...SERIES.map(s=>D[s.k])];
+  const series=[{label:"t"}].concat(SERIES.map(s=>({
+     label:s.label, stroke:s.c, width:1.2, show:!s.off,
+     scale: normalize ? s.k : s.sc,
+     value:(u,v)=>v==null?"":v.toFixed(2) })));
+  const scales={x:{time:false}};
+  // in normalized mode every series gets its own auto-ranged scale (shapes fill the height)
+  const opts={ width:el.clientWidth-2, height:el.clientHeight-2, scales, series,
+     axes:[{stroke:"#8b94a7",grid:{stroke:"#20242e"}},
+           {stroke:"#8b94a7",grid:{stroke:"#20242e"},scale:normalize?"long_g":"g"}],
+     legend:{live:true},
+     cursor:{points:{size:7},y:false,
+        bind:{ click:(u)=>()=>false }},
+     hooks:{ setCursor:[u=>{ if(playing)return; const i=u.cursor.idx; if(i!=null&&D) syncTo(D.t[i]); }] } };
+  uplot=new uPlot(opts,data,el); }
 
-function onTime(t, fromMap){
-  if(!gps||!imu) return;
-  const gi = nearest(gps.t, t), mi = nearest(imu.t, t);
-  if(marker) marker.setLatLng([gps.lat[gi], gps.lon[gi]]);
-  $("#readout").innerHTML =
-    `<span>t <b>${t.toFixed(1)}s</b></span>`+
-    `<span>speed <b>${gps.spd[gi].toFixed(0)}</b> kph</span>`+
-    `<span>long g <b>${imu.lg[mi].toFixed(2)}</b></span>`+
-    `<span>lat g <b>${imu.la[mi].toFixed(2)}</b></span>`+
-    (marker?`<span><b>${gps.lat[gi].toFixed(5)}, ${gps.lon[gi].toFixed(5)}</b></span>`:"");
-  if(video && isFinite(video.duration)){ try{ video.currentTime = t; }catch(e){} }
-  if(fromMap && uplot){ uplot.setCursor({left: uplot.valToPos(t,"x"), top: 10}); }
+async function loadVideo(id){
+  segs=null; curSeg=-1;
+  try{ const m=await json(`/api/trip/${id}/video_manifest.json`);
+    if(m.segments&&m.segments.length){ segs=m.segments;
+      $("#vid").innerHTML='<video id=video playsinline preload=metadata></video>';
+      video=$("#video"); video.muted=true; return; } }catch(e){}
+  $("#vid").innerHTML='<div class=vidph>Dashcam video not uploaded for this trip yet (a 480p proxy is transcoded from the 4K originals). The panel seeks by time once it lands.</div>';
+  video=null;
 }
+function seekVideo(abs){
+  if(!video||!segs) return;
+  let si=-1; for(let i=0;i<segs.length;i++){ if(abs>=segs[i].start-0.5 && abs<=segs[i].end+0.5){si=i;break;} }
+  if(si<0){ return; }
+  if(si!==curSeg){ curSeg=si; video.src=`/video/${tripId}/${segs[si].file}`;
+    video.onloadedmetadata=()=>{ try{video.currentTime=Math.max(0,abs-segs[si].start);}catch(e){} }; }
+  else { try{ video.currentTime=Math.max(0,abs-segs[si].start); }catch(e){} } }
 
-window.addEventListener("resize", ()=>{ if(imu) drawChart(); });
-$("#trip").addEventListener("change", e=>loadTrip(e.target.value));
-loadTrips().catch(e=>{ document.body.insertAdjacentHTML("beforeend","<p style=padding:16px;color:#ff6b6b>"+e+"</p>"); });
+function syncTo(t){ // move marker+readout+video to trip-time t (no chart cursor write)
+  if(!D)return; const gi=nearest(D.tgps,t), mi=nearest(D.t,t);
+  if(marker)marker.setLatLng([D.lat[gi],D.lon[gi]]);
+  $("#readout").innerHTML=`<span>t <b>${t.toFixed(1)}</b>s</span><span>speed <b>${D.speed[mi].toFixed(0)}</b></span>`+
+    `<span>long <b>${D.long_g[mi].toFixed(2)}</b>g</span><span>lat <b>${D.lat_g[mi].toFixed(2)}</b>g</span>`+
+    `<span><b>${D.lat[gi].toFixed(5)},${D.lon[gi].toFixed(5)}</b></span>`;
+  seekVideo(t+t0); }
+function seekTo(t){ playT=t; syncTo(t); if(uplot) uplot.setCursor({left:uplot.valToPos(t,"x"),top:10}); }
+
+// playback
+function frame(ts){ if(!playing){return;}
+  if(!lastFrame)lastFrame=ts; const dt=(ts-lastFrame)/1000; lastFrame=ts;
+  playT+=dt*playSpeed; if(playT>=dur){playT=dur; togglePlay(false);}
+  syncTo(playT); if(uplot)uplot.setCursor({left:uplot.valToPos(playT,"x"),top:10});
+  if(playing)requestAnimationFrame(frame); }
+function togglePlay(on){ playing = on==null? !playing : on;
+  $("#play").innerHTML=playing?"&#10073;&#10073; Pause":"&#9654; Play";
+  if(playing){ if(playT>=dur)playT=0; lastFrame=0; if(video&&segs){video.play().catch(()=>{});} requestAnimationFrame(frame); }
+  else if(video){ video.pause(); } }
+
+$("#play").onclick=()=>togglePlay();
+$("#spd").oninput=e=>{ playSpeed=parseFloat(e.target.value); $("#spdv").textContent=playSpeed+"×";
+  if(video)video.playbackRate=Math.min(4,playSpeed); };
+$("#norm").onclick=()=>{ normalize=!normalize; $("#norm").classList.toggle("on",normalize); drawChart(); seekTo(playT); };
+$("#trip").onchange=e=>loadTrip(e.target.value);
+window.addEventListener("resize",()=>{ if(D){drawChart(); if(map)map.invalidateSize();} });
+loadTrips().catch(e=>$("#hint").textContent=e);
 </script></body></html>
