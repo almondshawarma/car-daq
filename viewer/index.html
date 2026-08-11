@@ -13,19 +13,32 @@ select,button,input[type=range]{font:inherit}
 select{background:var(--card);color:var(--tx);border:1px solid var(--line);border-radius:7px;padding:4px 8px}
 .readout{display:flex;gap:12px;color:var(--dim);margin-left:auto;flex-wrap:wrap}
 .readout b{color:var(--tx);font-variant-numeric:tabular-nums}
-.top{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line);flex:1 1 auto;min-height:0}
+.top{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line);height:48vh;flex:0 0 auto;min-height:0}
 #map{background:#0d0f14}
 .vid{background:#000;display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden}
 .vid video{width:100%;height:100%;object-fit:contain;background:#000}
 .vidph{color:var(--dim);text-align:center;padding:20px;font-size:12px;max-width:380px}
-.controls{display:flex;gap:10px;align-items:center;padding:6px 14px;border-top:1px solid var(--line);flex:0 0 auto;flex-wrap:wrap}
-.controls button{background:var(--gold);color:#111;border:0;border-radius:7px;padding:5px 12px;font-weight:700;cursor:pointer}
+.controls{display:flex;gap:12px;align-items:center;padding:9px 16px;border-top:1px solid var(--line);flex:0 0 auto;flex-wrap:wrap}
+.controls button{background:var(--gold);color:#111;border:0;border-radius:7px;padding:6px 13px;font-weight:700;cursor:pointer}
 .controls button.ghost{background:var(--card);color:var(--tx);border:1px solid var(--line);font-weight:600}
 .controls button.on{background:var(--ser);color:#111}
 .controls label{color:var(--dim);display:flex;gap:6px;align-items:center}
-.chart{flex:0 0 auto;height:28vh;padding:2px 8px 4px}
-.u-legend{font-size:11px}
-.hint{color:var(--dim);font-size:11px;padding:0 14px 4px;flex:0 0 auto}
+.controls .tip{color:var(--dim);font-size:11px}
+.toggles{display:flex;gap:7px;flex-wrap:wrap;padding:8px 16px 2px;flex:0 0 auto}
+.chip{font-size:11px;font-weight:600;padding:4px 10px;border-radius:20px;border:1px solid var(--line);cursor:pointer;background:var(--card);color:var(--dim);display:flex;align-items:center;gap:6px;user-select:none}
+.chip i{width:9px;height:9px;border-radius:50%;display:inline-block;opacity:.35}
+.chip.on{color:var(--tx);border-color:currentColor}.chip.on i{opacity:1}
+.chart{flex:1 1 auto;min-height:150px;padding:4px 12px 6px}
+.u-legend{display:none}
+.hint{color:var(--dim);font-size:11px;padding:6px 16px 8px;flex:0 0 auto}
+@media (max-width:760px){
+  html,body{overflow:auto;height:auto}
+  body{height:auto;min-height:100vh}
+  header{gap:8px}.readout{margin-left:0;width:100%;gap:10px}
+  .top{grid-template-columns:1fr;height:auto}
+  #map{height:44vh;min-height:280px}.vid{height:38vh;min-height:220px}
+  .chart{height:32vh;min-height:200px;flex:0 0 auto}
+}
 a{color:var(--adj)}
 </style></head><body>
 <header>
@@ -41,8 +54,9 @@ a{color:var(--adj)}
   <button id=play>&#9654; Play</button>
   <label>speed <input id=spd type=range min=0.25 max=8 step=0.25 value=1 style=width:110px> <b id=spdv>1×</b></label>
   <button id=norm class="ghost on">normalize</button>
-  <span class=dim style="color:var(--dim)">click the map or the legend · drag-select the chart to zoom (dbl-click resets)</span>
+  <span class=tip>click the map or a chart point to snap · drag-select the chart to zoom (dbl-click resets)</span>
 </div>
+<div class=toggles id=toggles></div>
 <div class=chart id=chart></div>
 <div class=hint id=hint></div>
 
@@ -118,27 +132,35 @@ function drawMap(){
     for(let i=0;i<D.lat.length;i++){const d=(D.lat[i]-e.latlng.lat)**2+(D.lon[i]-e.latlng.lng)**2; if(d<bd){bd=d;bi=i;}}
     seekTo(D.tgps[bi]); }); }
 
+function chartDims(){ const el=$("#chart"), cs=getComputedStyle(el);
+  return { el, w:Math.max(50, el.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight)),
+           h:Math.max(80, el.clientHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom)) }; }
+function sizeChart(){ if(!uplot)return; const {w,h}=chartDims(); uplot.setSize({width:w,height:h}); }
 function drawChart(){
   if(uplot){uplot.destroy();uplot=null;}
-  const el=$("#chart");
-  const shown=SERIES.filter(s=>!s.off);
+  const {el,w,h}=chartDims();
   const data=[D.t, ...SERIES.map(s=>D[s.k])];
   const series=[{label:"t"}].concat(SERIES.map(s=>({
-     label:s.label, stroke:s.c, width:1.2, show:!s.off,
-     scale: normalize ? s.k : s.sc,
-     value:(u,v)=>v==null?"":v.toFixed(2) })));
-  const scales={x:{time:false}};
-  // in normalized mode every series gets its own auto-ranged scale (shapes fill the height)
-  const opts={ width:el.clientWidth-2, height:el.clientHeight-2, scales, series,
+     label:s.label, stroke:s.c, width:1.4, show:!s.off,
+     scale: normalize ? s.k : s.sc, value:(u,v)=>v==null?"":v.toFixed(2) })));
+  // normalize: each series its own auto-ranged scale (shapes fill the height); else grouped units
+  const opts={ width:w, height:h, scales:{x:{time:false}}, series,
      axes:[{stroke:"#8b94a7",grid:{stroke:"#20242e"}},
            {stroke:"#8b94a7",grid:{stroke:"#20242e"},scale:normalize?"long_g":"g"}],
-     legend:{live:true},
-     cursor:{points:{size:7},y:false,
-        bind:{ click:(u)=>()=>false }},
+     legend:{show:false}, cursor:{points:{size:7},y:false},
      hooks:{ setCursor:[u=>{ if(playing)return; const i=u.cursor.idx; if(i!=null&&D) syncTo(D.t[i]); }] } };
   uplot=new uPlot(opts,data,el);
   // click (or tap) a point on the chart -> snap the map + video to that instant
-  uplot.over.addEventListener("click",()=>{ const i=uplot.cursor.idx; if(i!=null&&D) seekTo(D.t[i]); }); }
+  uplot.over.addEventListener("click", e=>{ if(!D)return;
+    const v=uplot.posToVal(e.offsetX,"x"); seekTo(Math.max(0,Math.min(dur,v))); });
+  // size uPlot to the container once the flex layout settles — belt & suspenders across browsers
+  [0,60,250,600].forEach(ms=>setTimeout(sizeChart,ms));
+  if(!window._cro){ window._cro=new ResizeObserver(()=>sizeChart()); window._cro.observe(el); }
+  buildToggles(); }
+function buildToggles(){ const el=$("#toggles");
+  el.innerHTML=SERIES.map((s,i)=>`<span class="chip${s.off?"":" on"}" data-i="${i+1}" style="color:${s.c}"><i style="background:${s.c}"></i>${s.label}</span>`).join("");
+  el.onclick=e=>{ const c=e.target.closest(".chip"); if(!c||!uplot)return; const i=+c.dataset.i;
+    const show=!uplot.series[i].show; uplot.setSeries(i,{show}); c.classList.toggle("on",show); }; }
 
 async function loadVideo(id){
   segs=null; curSeg=-1;
@@ -184,6 +206,6 @@ $("#spd").oninput=e=>{ playSpeed=parseFloat(e.target.value); $("#spdv").textCont
   if(video)video.playbackRate=Math.min(4,playSpeed); };
 $("#norm").onclick=()=>{ normalize=!normalize; $("#norm").classList.toggle("on",normalize); drawChart(); seekTo(playT); };
 $("#trip").onchange=e=>loadTrip(e.target.value);
-window.addEventListener("resize",()=>{ if(D){drawChart(); if(map)map.invalidateSize();} });
+window.addEventListener("resize",()=>{ if(D){sizeChart(); if(map)map.invalidateSize();} });
 loadTrips().catch(e=>$("#hint").textContent=e);
 </script></body></html>
