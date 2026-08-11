@@ -144,9 +144,11 @@ function seekVideo(abs){
   if(!video||!segs) return;
   let si=-1; for(let i=0;i<segs.length;i++){ if(abs>=segs[i].start-0.5 && abs<=segs[i].end+0.5){si=i;break;} }
   if(si<0){ return; }
+  const tgt=Math.max(0, abs-segs[si].start);
   if(si!==curSeg){ curSeg=si; video.src=`/video/${tripId}/${segs[si].file}`;
-    video.onloadedmetadata=()=>{ try{video.currentTime=Math.max(0,abs-segs[si].start);}catch(e){} }; }
-  else { try{ video.currentTime=Math.max(0,abs-segs[si].start); }catch(e){} } }
+    video.onloadedmetadata=()=>{ try{video.currentTime=tgt;}catch(e){} if(playing)video.play().catch(()=>{}); }; }
+  else if(Math.abs(video.currentTime-tgt)>0.35){ try{ video.currentTime=tgt; }catch(e){} } }
+  // ^ only correct on real drift, so the video plays smoothly during playback
 
 function syncTo(t){ // move marker+readout+video to trip-time t (no chart cursor write)
   if(!D)return; const gi=nearest(D.tgps,t), mi=nearest(D.t,t);
