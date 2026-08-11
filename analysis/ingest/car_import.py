@@ -142,7 +142,35 @@ def _phyphox_t0(meta_dir: str) -> float:
     raise SystemExit("no START row in phyphox meta/time.csv")
 
 
-def import_phyphox(src: str, out_dir: str) -> str:
+def _finish(out_dir: str, session: str, imu_rows: list, gps_rows: list, calibrate: bool = True) -> str:
+    """imu_rows: [(ts,ax,ay,az,gx,gy,gz)] · gps_rows: [(ts, {gps fields})]. Solve the phone->
+    vehicle rotation from the trip (if possible), rotate the accel into the vehicle frame,
+    then write the trip in the car_ingest schema."""
+    R, report = None, {}
+    if calibrate:
+        try:
+            from analysis.derive.attitude import auto_calibrate, apply_rotation
+            R, report = auto_calibrate(imu_rows, [(ts, d.get("speed_kph", 0.0)) for ts, d in gps_rows])
+        except Exception as e:  # numpy missing, degenerate geometry, etc.
+            report = {"error": f"{type(e).__name__}: {e}"}
+    trip = Trip(out_dir, session, car="civic")
+    for ts, ax, ay, az, gx, gy, gz in imu_rows:
+        if R:
+            ax, ay, az = apply_rotation(R, ax, ay, az)
+        trip.write("imu", ts, {"ax": round(ax, 5), "ay": round(ay, 5), "az": round(az, 5),
+                               "gx": round(gx, 4), "gy": round(gy, 4), "gz": round(gz, 4)})
+    for ts, d in gps_rows:
+        trip.write("gps", ts, d)
+    path = trip.close()
+    if R:
+        print(f"  calibrated (phone tilt {report.get('phone_tilt_deg')} deg; "
+              f"{report.get('still_samples')} still + {report.get('straight_samples')} straight samples)")
+    else:
+        print(f"  NOT calibrated ({report.get('error', '?')}) - g's are phone-frame, not vehicle-frame")
+    return path
+
+
+def import_phyphox(src: str, out_dir: str, calibrate: bool = True) -> str:
     """phyphox 'CSV (Comma, decimal point)' export — a .zip (or dir) of one CSV per sensor
     with a relative 'Time (s)' column, plus meta/time.csv for the absolute UTC start.
     Uses the raw Accelerometer (incl. gravity) so vert_g ~ 1 at rest, matching car_ingest.
@@ -161,22 +189,15 @@ def import_phyphox(src: str, out_dir: str) -> str:
 
         session = datetime.datetime.fromtimestamp(
             t0 + acc[0][0], datetime.timezone.utc).strftime("%Y-%m-%dT%H-%M-%S")
-        trip = Trip(out_dir, session, car="civic")
-
-        for a, g in _merge_nearest(acc, gyr):
-            trip.write("imu", t0 + a[0], {
-                "ax": a[1], "ay": a[2], "az": a[3],
-                "gx": (g[1] * RAD2DEG) if g else 0.0,
-                "gy": (g[2] * RAD2DEG) if g else 0.0,
-                "gz": (g[3] * RAD2DEG) if g else 0.0,
-            })
-        for l in loc:
-            trip.write("gps", t0 + l[0], {
-                "lat": l[1], "lon": l[2], "alt_m": l[3],
-                "speed_kph": l[4] * 3.6, "heading": l[5],
-                "sats": "", "hdop": l[6] if len(l) > 6 else "",
-            })
-        return trip.close()
+        imu_rows = [(t0 + a[0], a[1], a[2], a[3],
+                     (g[1] * RAD2DEG) if g else 0.0, (g[2] * RAD2DEG) if g else 0.0,
+                     (g[3] * RAD2DEG) if g else 0.0)
+                    for a, g in _merge_nearest(acc, gyr)]
+        gps_rows = [(t0 + l[0], {"lat": l[1], "lon": l[2], "alt_m": l[3],
+                                 "speed_kph": l[4] * 3.6, "heading": l[5],
+                                 "sats": "", "hdop": l[6] if len(l) > 6 else ""})
+                    for l in loc]
+        return _finish(out_dir, session, imu_rows, gps_rows, calibrate)
     finally:
         if cleanup:
             cleanup.cleanup()
@@ -187,9 +208,13 @@ def main():
     ap.add_argument("src", help="unzipped export directory")
     ap.add_argument("--out", default=os.path.join(os.path.dirname(__file__), os.pardir, "data", "raw"))
     ap.add_argument("--app", choices=["sensorlogger", "phyphox"], default="sensorlogger")
+    ap.add_argument("--no-calibrate", action="store_true",
+                    help="skip the phone->vehicle mount-rotation solve (g's stay phone-frame)")
     a = ap.parse_args()
-    fn = import_sensor_logger if a.app == "sensorlogger" else import_phyphox
-    path = fn(a.src, a.out)
+    if a.app == "phyphox":
+        path = import_phyphox(a.src, a.out, calibrate=not a.no_calibrate)
+    else:
+        path = import_sensor_logger(a.src, a.out)
     print(f"wrote {path}  (rsync to the Obelisk, then car_ingest.py ingests it)")
 
 
