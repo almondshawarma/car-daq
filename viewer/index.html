@@ -75,6 +75,7 @@ const SERIES = [
   {k:"vert_g", label:"vert g", c:"#4ec98f", sc:"g", off:true},
   {k:"yaw",    label:"yaw °/s", c:"#c07bff", sc:"r", off:true},
   {k:"speed",  label:"speed kph", c:"#e8875a", sc:"k"},
+  {k:"field",  label:"field µT", c:"#ff6b6b", sc:"b", off:true},
 ];
 
 async function loadTrips(){ const t=await json("/api/trips");
@@ -91,6 +92,12 @@ async function loadTrip(id){
   D={ t, lat, lon, tgps:tg.map(v=>v-t0),
       long_g:ax.map(v=>v/G), lat_g:ay.map(v=>v/G), vert_g:az.map(v=>v/G), yaw:gz,
       speed:interpTo(t, spd, tg.map(v=>v-t0), spd) };
+  D.field = new Array(t.length).fill(0);        // magnetometer |B| (µT), resampled onto imu time
+  try{ const mg=parseCSV(await txt(`/api/trip/${id}/mag.csv`));
+    const tmag=col(mg,"ts").map(v=>v-t0), mx=col(mg,"mx"), my=col(mg,"my"), mz=col(mg,"mz");
+    const b=mx.map((x,i)=>Math.hypot(x,my[i],mz[i]));
+    D.field=interpTo(t, null, tmag, b);
+  }catch(e){ /* no mag.csv for this trip */ }
   drawMap(); drawChart();
   await loadVideo(id);
   try{ const s=await json(`/api/trip/${id}/session.json`);
@@ -129,7 +136,9 @@ function drawChart(){
      cursor:{points:{size:7},y:false,
         bind:{ click:(u)=>()=>false }},
      hooks:{ setCursor:[u=>{ if(playing)return; const i=u.cursor.idx; if(i!=null&&D) syncTo(D.t[i]); }] } };
-  uplot=new uPlot(opts,data,el); }
+  uplot=new uPlot(opts,data,el);
+  // click (or tap) a point on the chart -> snap the map + video to that instant
+  uplot.over.addEventListener("click",()=>{ const i=uplot.cursor.idx; if(i!=null&&D) seekTo(D.t[i]); }); }
 
 async function loadVideo(id){
   segs=null; curSeg=-1;

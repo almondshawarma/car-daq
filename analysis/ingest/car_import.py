@@ -142,7 +142,8 @@ def _phyphox_t0(meta_dir: str) -> float:
     raise SystemExit("no START row in phyphox meta/time.csv")
 
 
-def _finish(out_dir: str, session: str, imu_rows: list, gps_rows: list, calibrate: bool = True) -> str:
+def _finish(out_dir: str, session: str, imu_rows: list, gps_rows: list, calibrate: bool = True,
+            mag_rows: list = None) -> str:
     """imu_rows: [(ts,ax,ay,az,gx,gy,gz)] · gps_rows: [(ts, {gps fields})]. Solve the phone->
     vehicle rotation from the trip (if possible), rotate the accel into the vehicle frame,
     then write the trip in the car_ingest schema."""
@@ -161,6 +162,8 @@ def _finish(out_dir: str, session: str, imu_rows: list, gps_rows: list, calibrat
                                "gx": round(gx, 4), "gy": round(gy, 4), "gz": round(gz, 4)})
     for ts, d in gps_rows:
         trip.write("gps", ts, d)
+    for ts, mx, my, mz in (mag_rows or []):        # magnetometer (µT) at its native rate
+        trip.write("mag", ts, {"mx": round(mx, 3), "my": round(my, 3), "mz": round(mz, 3)})
     path = trip.close()
     if R:
         print(f"  calibrated (phone tilt {report.get('phone_tilt_deg')} deg; "
@@ -184,6 +187,8 @@ def import_phyphox(src: str, out_dir: str, calibrate: bool = True) -> str:
         gyr = _read_cols(gp) if os.path.exists(gp) else []              # t, x, y, z (rad/s)
         lp = os.path.join(d, "Location.csv")
         loc = _read_cols(lp) if os.path.exists(lp) else []              # t, lat, lon, h, vel, dir, hacc, vacc
+        mp = os.path.join(d, "Magnetometer.csv")
+        mag = _read_cols(mp) if os.path.exists(mp) else []              # t, x, y, z (µT)
         if not acc:
             raise SystemExit(f"no Accelerometer.csv rows in {d}")
 
@@ -197,7 +202,8 @@ def import_phyphox(src: str, out_dir: str, calibrate: bool = True) -> str:
                                  "speed_kph": l[4] * 3.6, "heading": l[5],
                                  "sats": "", "hdop": l[6] if len(l) > 6 else ""})
                     for l in loc]
-        return _finish(out_dir, session, imu_rows, gps_rows, calibrate)
+        mag_rows = [(t0 + r[0], r[1], r[2], r[3]) for r in mag]
+        return _finish(out_dir, session, imu_rows, gps_rows, calibrate, mag_rows)
     finally:
         if cleanup:
             cleanup.cleanup()

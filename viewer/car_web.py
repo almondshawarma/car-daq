@@ -17,7 +17,7 @@ ASSETS = os.path.join(HERE, "assets")
 TRIPS = os.environ.get("CARWEB_TRIPS", "/car/trips")
 PORT = int(os.environ.get("CARWEB_PORT", "8096"))
 BIND = os.environ.get("CARWEB_BIND", "0.0.0.0")
-DATA_FILES = {"gps.csv", "imu.csv", "obd.csv", "can.csv", "env.csv",
+DATA_FILES = {"gps.csv", "imu.csv", "mag.csv", "obd.csv", "can.csv", "env.csv",
               "session.json", "dashcam.csv", "video_manifest.json"}
 _ID = re.compile(r"^[A-Za-z0-9T:_-]{1,64}$")
 
