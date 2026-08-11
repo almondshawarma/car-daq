@@ -30,6 +30,28 @@ python -m analysis.logger.logger --sim --duration 20
 ```
 Run it from the repo root (`car-daq/`) so `analysis` imports as a package.
 
+## Contribute a drive from just your phone (no hardware)
+
+The zero-cost on-ramp — anyone with a phone can produce data:
+
+1. Install **[phyphox](https://phyphox.org)** (free, open-source, iOS + Android).
+2. Build/record an experiment logging **Accelerometer + Gyroscope + Location** together,
+   mount the phone in the car, and record the drive.
+3. Export as **CSV (Comma, decimal point)** — you get a `.zip` of one CSV per sensor plus
+   `meta/time.csv` (the absolute UTC start). *(CSV, not xlsx — xlsx is a big binary; the
+   importer reads the CSV zip directly.)*
+4. Convert to an ingestable trip:
+   ```bash
+   python -m analysis.ingest.car_import "My Drive.zip" --app phyphox --out analysis/data/raw
+   ```
+   → `analysis/data/raw/<ISO>/` with `imu.csv`, `gps.csv`, `session.json`.
+
+**Calibration caveat:** GPS-derived metrics (distance, speed, track) are correct immediately,
+but g-forces and harsh-event counts are **not** until the phone→vehicle axis rotation is
+solved (gravity leaks into the horizontal axes when the phone is tilted). Do that once per
+mount with `derive/attitude.py` (a stationary segment + a straight accel/brake segment).
+Sensor Logger exports are supported too (`--app sensorlogger`).
+
 ## On the car Pi
 ```bash
 pip install -r analysis/requirements-pi.txt   # Pi-only deps (Blinka, python-can, …)

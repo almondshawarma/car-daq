@@ -89,12 +89,97 @@ def import_sensor_logger(src: str, out_dir: str) -> str:
     return trip.close()
 
 
+def _resolve_dir(src: str) -> tuple[str, "object"]:
+    """Accept a phyphox export as either a directory or the exported .zip. Returns
+    (dir, cleanup) where cleanup is a TemporaryDirectory (or None)."""
+    if os.path.isdir(src):
+        return src, None
+    if src.lower().endswith(".zip"):
+        import tempfile
+        import zipfile
+        tmp = tempfile.TemporaryDirectory(prefix="phyphox_")
+        with zipfile.ZipFile(src) as z:
+            z.extractall(tmp.name)
+        # phyphox zips sometimes nest one level; find the dir holding meta/
+        root = tmp.name
+        for dirpath, dirnames, _ in os.walk(tmp.name):
+            if "meta" in dirnames:
+                root = dirpath
+                break
+        return root, tmp
+    raise SystemExit(f"phyphox src must be a directory or a .zip: {src}")
+
+
+def _read_cols(path: str) -> list[list[float]]:
+    """Read a phyphox CSV (header row of quoted 'Name (unit)') positionally -> list of
+    float rows. Non-numeric cells become NaN-ish 0.0."""
+    rows = []
+    with open(path, newline="") as f:
+        r = csv.reader(f)
+        next(r, None)  # header
+        for line in r:
+            rows.append([_num(c) for c in line])
+    return rows
+
+
+def _merge_nearest(primary, secondary):
+    """Two-pointer nearest-time join (both sorted by col 0). O(n+m). Yields
+    (primary_row, nearest_secondary_row_or_None)."""
+    j, m = 0, len(secondary)
+    for p in primary:
+        while j + 1 < m and abs(secondary[j + 1][0] - p[0]) <= abs(secondary[j][0] - p[0]):
+            j += 1
+        yield p, (secondary[j] if m else None)
+
+
+def _phyphox_t0(meta_dir: str) -> float:
+    """Absolute epoch seconds of the experiment START, from meta/time.csv (col 2 =
+    'system time')."""
+    with open(os.path.join(meta_dir, "meta", "time.csv"), newline="") as f:
+        for row in csv.reader(f):
+            if row and row[0].strip('"').upper() == "START":
+                return float(row[2])
+    raise SystemExit("no START row in phyphox meta/time.csv")
+
+
 def import_phyphox(src: str, out_dir: str) -> str:
-    """phyphox: one combined CSV/Excel per experiment. Column names depend on the
-    experiment you build (make one logging accel + gyro + location together)."""
-    # TODO: implement once you pick a phyphox experiment layout; the Trip-writing shape
-    # is identical to import_sensor_logger above (emit imu + gps rows, then trip.close()).
-    raise SystemExit("phyphox import not implemented yet — send a sample export and we'll map it")
+    """phyphox 'CSV (Comma, decimal point)' export — a .zip (or dir) of one CSV per sensor
+    with a relative 'Time (s)' column, plus meta/time.csv for the absolute UTC start.
+    Uses the raw Accelerometer (incl. gravity) so vert_g ~ 1 at rest, matching car_ingest.
+    Axis note: phone frame != vehicle frame — pass through; solve the mount rotation later
+    in derive/attitude.py from a stationary + straight-line segment."""
+    d, cleanup = _resolve_dir(src)
+    try:
+        t0 = _phyphox_t0(d)
+        acc = _read_cols(os.path.join(d, "Accelerometer.csv"))          # t, x, y, z (m/s^2)
+        gp = os.path.join(d, "Gyroscope.csv")
+        gyr = _read_cols(gp) if os.path.exists(gp) else []              # t, x, y, z (rad/s)
+        lp = os.path.join(d, "Location.csv")
+        loc = _read_cols(lp) if os.path.exists(lp) else []              # t, lat, lon, h, vel, dir, hacc, vacc
+        if not acc:
+            raise SystemExit(f"no Accelerometer.csv rows in {d}")
+
+        session = datetime.datetime.fromtimestamp(
+            t0 + acc[0][0], datetime.timezone.utc).strftime("%Y-%m-%dT%H-%M-%S")
+        trip = Trip(out_dir, session, car="civic")
+
+        for a, g in _merge_nearest(acc, gyr):
+            trip.write("imu", t0 + a[0], {
+                "ax": a[1], "ay": a[2], "az": a[3],
+                "gx": (g[1] * RAD2DEG) if g else 0.0,
+                "gy": (g[2] * RAD2DEG) if g else 0.0,
+                "gz": (g[3] * RAD2DEG) if g else 0.0,
+            })
+        for l in loc:
+            trip.write("gps", t0 + l[0], {
+                "lat": l[1], "lon": l[2], "alt_m": l[3],
+                "speed_kph": l[4] * 3.6, "heading": l[5],
+                "sats": "", "hdop": l[6] if len(l) > 6 else "",
+            })
+        return trip.close()
+    finally:
+        if cleanup:
+            cleanup.cleanup()
 
 
 def main():
