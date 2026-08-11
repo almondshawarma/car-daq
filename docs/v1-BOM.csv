@@ -4,16 +4,17 @@ have,Dashcam,VIOFO A229 Plus (GPS),standalone,1,0,have,insurance-grade video; no
 incoming,Compute,Raspberry Pi 5 (4GB),-,1,0,incoming,arriving this week
 core,Compute cooling,Raspberry Pi 5 Active Cooler,-,1,5,yes,near-mandatory in a hot car
 core,Storage,SanDisk High Endurance / Samsung PRO Endurance 128GB microSD,-,1,22,yes,endurance card — car heat + continuous logging
-core,IMU,Adafruit ISM330DHCX 6-DoF (STEMMA QT),I2C/Qwiic,1,20,yes,accel+gyro; alt BNO085 (on-chip fusion) if you want orientation for free
-core,GNSS,SparkFun u-blox NEO-M9N (Qwiic) + PPS,I2C/Qwiic+PPS,1,70,yes,budget alt: Adafruit Ultimate GPS (~$30); PPS wire to a GPIO
-core,CAN interface,Waveshare 2-CH Isolated CAN FD HAT (MCP2518FD),SPI HAT,1,35,yes,isolated = protects the Pi from car electrical; reads classic AND CAN FD
+core,Power,UGREEN 130W car charger (2x USB-C + 1x USB-A) [or any 100W+ 3-port PD],12V->USB,1,40,yes,ONE unit powers Pi (USB-C) + dashcam (USB-A) + passenger (2nd USB-C); set usb_max_current_enable=1 on the Pi
+core,Pi power cable,e-marked 5A/100W USB-C to USB-C cable (~3ft),-,1,10,yes,short + e-marked to avoid Pi 5 undervoltage throttling
+core,IMU,Adafruit ISM330DHCX 6-DoF (STEMMA QT),I2C/Qwiic,1,20,yes,accel+gyro; map ax=longitudinal ay=lateral az=vertical
+core,GNSS,SparkFun u-blox NEO-M9N (Qwiic) + PPS,I2C/Qwiic+PPS,1,70,yes,PPS wire to a GPIO for clock discipline; budget alt: Adafruit Ultimate GPS (~$30)
+core,CAN interface,Waveshare 2-CH Isolated CAN FD HAT (MCP2518FD),SPI HAT,1,35,yes,isolated; reads classic 500k (Civic) AND CAN FD; native SocketCAN
 core,CAN cable,OBD-II male to DB9 (CAN) cable,-,1,12,yes,taps OBD-II pins 6=CAN-H / 14=CAN-L
 core,I2C to Pi,SparkFun Qwiic pHAT for Raspberry Pi (+ tall stacking header),I2C,1,9,yes,or run I2C off Pi pins via a Qwiic-to-jumper cable for the breadboard stage
 core,Modular cables,STEMMA QT / Qwiic cable assortment + 1x Qwiic-to-female-jumper,-,1,8,yes,solder-free daisy-chaining
 core,Prototyping,Breadboard (half+full) + M-M/M-F/F-F jumper kit,-,1,12,yes,Rung 1
-core,Learning tool,8-ch 24MHz logic analyzer (sigrok/PulseView compatible),USB,1,13,yes,see I2C/SPI/CAN on-screen — best learning-per-dollar
-core,Car power,45W+ USB-C PD car charger + 100W USB-C cable,-,1,20,yes,run from an ignition-switched 12V outlet for v1 (no hardwire yet)
-learn-on,Environment,BME280 (Qwiic) — temp/humidity/pressure,I2C/Qwiic,1,11,yes,the classic first I2C sensor; altitude cross-check
-optional,Clock,DS3231 RTC (Qwiic),I2C/Qwiic,1,6,optional,wall-clock before GPS lock (GPS provides time otherwise)
-tool,Multimeter,Any basic DMM,-,1,25,if-needed,essential bench tool if you don't own one
-tool,GPS antenna,External active GNSS antenna (SMA),-,1,15,later,upgrade if the dash-mounted module can't hold a fix under the metal roof
+core,Learning tool,8-ch 24MHz logic analyzer (sigrok/PulseView compatible),USB,1,13,yes,see I2C/SPI/CAN on-screen
+core,Env sensor,BME280 (Qwiic) — temp/humidity/pressure,I2C/Qwiic,1,11,yes,first I2C sensor to learn on; altitude cross-check
+core,Clock,DS3231 RTC (Qwiic),I2C/Qwiic,1,6,yes,wall-clock before GPS lock
+tool,Multimeter,Any basic DMM,-,1,25,if-needed,essential bench tool if you don't already own one
+later,GPS antenna,External active GNSS antenna (SMA),-,1,15,later,add if the dash-mounted module can't hold a fix under the metal roof

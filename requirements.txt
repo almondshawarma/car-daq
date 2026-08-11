@@ -4,6 +4,12 @@ scipy
 matplotlib
 pandas
 
+pyyaml            # sensor_manifest.yaml (logger)
+
+# ── Car DAQ (cross-platform; Pi-only deps live in analysis/requirements-pi.txt) ──
+python-can        # offline CAN frame handling / SocketCAN
+cantools          # decode CAN with the Civic opendbc DBC
+
 # ── Notebook ───────────────────────────────────────────────────────────────
 jupyter
 

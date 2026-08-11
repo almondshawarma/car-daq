@@ -1,0 +1,26 @@
+# Declares which sensors the logger runs — edit this, not the code. Each entry maps to a
+# driver in analysis/drivers/ (see the REGISTRY there). `enabled: false` skips one.
+car: civic
+
+sensors:
+  - driver: imu_ism330dhcx      # accel + gyro -> imu.csv
+    enabled: true
+    rate_hz: 50
+    address: 0x6a
+
+  - driver: gps_neo_m9n         # position -> gps.csv (+ PPS disciplines the clock)
+    enabled: true
+    rate_hz: 5
+    port: /dev/ttyAMA0
+
+  - driver: baro_bme280         # temp/humidity/pressure -> env.csv
+    enabled: true
+    rate_hz: 1
+    address: 0x76
+
+  - driver: can_mcp2518fd       # decoded vehicle CAN -> can.csv (READ-ONLY)
+    enabled: true
+    rate_hz: 100
+    channel: can0
+    bitrate: 500000             # 2023 Civic = classic 500k CAN
+    dbc: hardware/dbc/honda_civic_2022_can.dbc   # from commaai/opendbc

@@ -1,0 +1,13 @@
+# On-CAR Raspberry Pi ONLY. Some of these are Pi-specific (Blinka) and won't install on a
+# dev laptop — the laptop only needs the repo's top-level requirements.txt (numpy/scipy/
+# pandas/pyyaml) to run --sim, the import parser, and the derive/ analysis.
+pyyaml
+python-can            # SocketCAN interface to the MCP2518FD (can0)
+cantools             # decode CAN frames with the Civic opendbc DBC
+pynmea2              # GPS NMEA parsing (UART GPS)
+pyubx2               # u-blox UBX (NAV-PVT) parsing (NEO-M9N)
+smbus2               # raw I2C fallback
+adafruit-blinka                       # CircuitPython HAL on the Pi
+adafruit-circuitpython-lsm6ds         # ISM330DHCX IMU
+adafruit-circuitpython-bme280         # BME280 env sensor
+gpiozero             # ignition-sense GPIO + status LED
