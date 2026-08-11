@@ -17,14 +17,17 @@ TRIPS="${HELIOS_TRIPS:-/mnt/data/helios/car/trips}"
 FFIMG="${HELIOS_FFMPEG_IMG:-jrottenberg/ffmpeg:latest}"
 HERE="$(cd "$(dirname "$0")" && pwd)"; cd "$HERE"
 RAW="$HERE/analysis/data/raw"
+# 4K originals are cold storage (the proxy workflow): after transcoding + a safe rsync, the
+# raw MP4s are archived out of the repo into the video-production workspace.
+FOOTAGE="${HELIOS_FOOTAGE:-$HERE/../capture_files/footage}"
 
-echo "[1/4] import phyphox (calibrate + magnetometer)"
+echo "[1/5] import phyphox (calibrate + magnetometer)"
 python3 -m analysis.ingest.car_import "$ZIP" --app phyphox --out "$RAW"
 TRIP=$(ls -dt "$RAW"/*/ | head -1); TRIP="${TRIP%/}"; SID="$(basename "$TRIP")"
 echo "      trip $SID"
 
 if [ -n "$DCAM" ]; then
-  echo "[2/4] dashcam GPS track + 480p proxy transcode (from 4K originals)"
+  echo "[2/5] dashcam GPS track + 480p proxy transcode (from 4K originals)"
   mkdir -p "$TRIP/video"
   python3 -m analysis.ingest.viofo_gps "$DCAM/*F.MP4" -o "$TRIP/dashcam" >/dev/null 2>&1 || true
   HELIOS_FFIMG="$FFIMG" python3 - "$DCAM" "$TRIP" <<'PY'
@@ -48,13 +51,22 @@ json.dump({"channel": "F", "segments": segs}, open(os.path.join(trip, "video_man
 print("      %d proxy segments" % len(segs))
 PY
 else
-  echo "[2/4] (no dashcam dir given — skipping video)"
+  echo "[2/5] (no dashcam dir given — skipping video)"
 fi
 
-echo "[3/4] rsync trip -> Obelisk"
+echo "[3/5] rsync trip -> Obelisk"
 rsync -az "$TRIP" "$HOST:$TRIPS/"
 
-echo "[4/4] ingest (InfluxDB + Ledger)"
+echo "[4/5] ingest (InfluxDB + Ledger)"
 ssh "$HOST" 'cd ~/helios/stack && python3 ingesters/car_ingest.py' | tail -2
+
+if [ -n "$DCAM" ]; then
+  echo "[5/5] archive 4K originals -> $FOOTAGE/$SID"
+  mkdir -p "$FOOTAGE/$SID"
+  mv "$DCAM"/*.MP4 "$FOOTAGE/$SID/" 2>/dev/null && echo "      moved originals to cold storage" \
+    || echo "      (no .MP4 originals to move)"
+else
+  echo "[5/5] (no originals to archive)"
+fi
 
 echo "done -> http://SERVER_TAILSCALE_IP:8096   (trip $SID)"
