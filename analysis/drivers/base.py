@@ -1,10 +1,10 @@
-"""Sensor-driver contract (design-principle-C / IoC — the same pattern as the Helios
+"""Sensor-driver contract (design-principle-C / IoC — the same pattern as the homelab
 connectors). One driver per sensor; each is a `SensorDriver` subclass that knows how to
 open its bus and `sample()` its signals. Drivers NEVER touch storage or timing — the
 logger owns the trip folder, the common timebase, and per-sensor scheduling.
 
 Key rule: a driver's `sample()` keys ARE the CSV columns for its `stream`. For the
-streams the Helios ingester (`car_ingest.py`) reads, emit exactly these keys:
+streams the homelab ingester (`car_ingest.py`) reads, emit exactly these keys:
     imu : ax, ay, az, gx, gy, gz            (m/s^2, deg/s; ax=longitudinal, ay=lateral, az=vertical)
     gps : lat, lon, alt_m, speed_kph, heading, sats, hdop
     obd : speed_kph, rpm, throttle_pct, engine_load_pct, coolant_c, control_module_v, ...

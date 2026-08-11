@@ -89,7 +89,7 @@ def write_csv(pts, path):
 
 def write_gpx(pts, path):
     with open(path, "w") as f:
-        f.write('<?xml version="1.0"?>\n<gpx version="1.1" creator="helios-car">\n<trk><trkseg>\n')
+        f.write('<?xml version="1.0"?>\n<gpx version="1.1" creator="car-daq">\n<trk><trkseg>\n')
         for ts, lat, lon, spd in pts:
             iso = datetime.datetime.fromtimestamp(ts, datetime.timezone.utc).isoformat()
             f.write(f'<trkpt lat="{lat:.6f}" lon="{lon:.6f}"><time>{iso}</time>'

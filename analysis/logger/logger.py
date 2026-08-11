@@ -105,7 +105,7 @@ def run(manifest_path: str, out_dir: str, sim: bool, duration: float | None):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Helios Car DAQ unified logger")
+    ap = argparse.ArgumentParser(description="Car DAQ unified logger")
     ap.add_argument("--manifest", default=DEFAULT_MANIFEST)
     ap.add_argument("--out", default=os.path.join(HERE, os.pardir, "data", "raw"))
     ap.add_argument("--sim", action="store_true", help="simulation mode (no hardware)")

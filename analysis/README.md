@@ -1,8 +1,8 @@
 # analysis/ — capture, logging, import, derive
 
 The software side of the DAQ. Modular by design (one driver per sensor, declared in a
-manifest — the same IoC pattern as the Helios connectors), and it emits the **exact trip
-schema the Helios ingester (`car_ingest.py`) reads**, so the whole pipeline is coherent:
+manifest — the same IoC pattern as the homelab connectors), and it emits the **exact trip
+schema the homelab ingester (`car_ingest.py`) reads**, so the whole pipeline is coherent:
 
 ```
 sensors ─▶ drivers/ ─▶ logger/ ─▶ trips/<ISO>/{imu,gps,obd,can,env}.csv + session.json

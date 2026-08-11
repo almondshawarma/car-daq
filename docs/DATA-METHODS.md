@@ -74,7 +74,7 @@ phyphox exports one CSV per sensor (`Accelerometer.csv`, `Gyroscope.csv`, `Locat
 each `Time(s), X, Y, Z` in SI units, plus `meta/time.csv`. We normalize into a canonical
 **trip schema** the server ingester reads (`imu.csv`, `gps.csv`, `session.json`; all `ts` in
 epoch seconds). One canonical internal format + a thin adapter per source (phyphox, Sensor
-Logger, the Pi rig, …) is the same inversion-of-control pattern as the rest of Helios: sources
+Logger, the Pi rig, …) is the same inversion-of-control pattern as the rest of the homelab: sources
 never know about storage. Unit conversions applied:
 
 - gyro **rad/s → deg/s** (`× 180/π`) — the ingester's convention.

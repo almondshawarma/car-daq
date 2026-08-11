@@ -7,7 +7,7 @@ import glob
 import os
 import subprocess
 
-DEST = os.environ.get("HELIOS_CAR_DEST", "amans@SERVER_TAILSCALE_IP:/mnt/data/helios/car/trips/")
+DEST = os.environ.get("CAR_DEST", "user@host:/data/car/trips/")
 
 
 def upload(local_dir: str, dest: str = DEST, delete_after: bool = False) -> int:

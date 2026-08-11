@@ -24,7 +24,7 @@ pyserial          # serial comms (SpinCore, embedded devices)
 # tkinter ships with Python — no pip install needed
 
 # ── Project-specific,uncomment as needed ─────────────────────────────────────────
-# influxdb-client   # writing telemetry to InfluxDB (Helios DAQ)
+# influxdb-client   # writing telemetry to InfluxDB (homelab DAQ)
 # gpiozero          # Raspberry Pi GPIO (car DAQ, Pi-based projects)
 # pyzmq             # ZeroMQ messaging (distributed instrument control)
 # h5py              # HDF5 data files (large scientific datasets)

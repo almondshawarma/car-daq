@@ -1,4 +1,4 @@
-"""Trip writer — produces the exact folder the Helios ingester (`car_ingest.py`) reads:
+"""Trip writer — produces the exact folder the homelab ingester (`car_ingest.py`) reads:
 
     trips/<session-ISO>/
         imu.csv   ts,ax,ay,az,gx,gy,gz

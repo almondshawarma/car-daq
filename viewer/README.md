@@ -8,7 +8,7 @@ all lock to the same moment. Pure-stdlib server, Tailscale-only. The seed for
 
 ## Run
 - **On the Obelisk** it's the `car-web` compose service (port **8096**, Tailscale IP only),
-  mounting `/mnt/data/helios/car:/car:ro` and serving trips from `/car/trips/<id>/`.
+  mounting `/data/car:/car:ro` and serving trips from `/car/trips/<id>/`.
   Open `http://SERVER_TAILSCALE_IP:8096`.
 - **Locally:** `CARWEB_TRIPS=../analysis/data/raw python car_web.py` then open `http://localhost:8096`.
 

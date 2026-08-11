@@ -1,8 +1,8 @@
-# Helios Car DAQ
+# Car DAQ
 
 Turning a **2023 Honda Civic Sport Hatchback** into an open-hardware mobile scientific instrument —
 logging vehicle dynamics, road quality, RF environment, and air quality on every drive, and publishing
-the data. Part of the self-hosted [Helios](../) homelab.
+the data. Part of a self-hosted homelab.
 
 ## Motivation
 
@@ -38,7 +38,7 @@ spectroscopy, air-quality and RF maps. See `docs/` and the vault `BUILD-GUIDE.md
 
 ## See also
 
-- Helios homelab (Hyperion curiosity engine's "instrument bridge" consumes DAQ anomalies).
+- the homelab (Hyperion curiosity engine's "instrument bridge" consumes DAQ anomalies).
 - `commaai/opendbc` (Civic CAN DBC), `commaai/panda` (reference CAN hardware/firmware), sigrok/PulseView.
 
 ## License

@@ -1,5 +1,5 @@
 category,item,suggested_part,interface,qty,est_usd,in_v1,notes
-have,Server,HP Omen Obelisk (Helios),network,1,0,have,already running
+have,Server,HP Omen Obelisk (homelab),network,1,0,have,already running
 have,Dashcam,VIOFO A229 Plus (GPS),standalone,1,0,have,insurance-grade video; not in the Pi unit
 incoming,Compute,Raspberry Pi 5 (4GB),-,1,0,incoming,arriving this week
 core,Compute cooling,Raspberry Pi 5 Active Cooler,-,1,5,yes,near-mandatory in a hot car

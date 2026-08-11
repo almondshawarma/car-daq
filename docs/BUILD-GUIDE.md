@@ -5,15 +5,15 @@ ai: open
 aliases: ["Car DAQ Build Guide", "DAQ v1 Build"]
 ---
 
-# Helios Car DAQ — Build Guide (open-hardware, reproducible)
+# Car DAQ — Build Guide (open-hardware, reproducible)
 
-> Companion to [[helios-daq]]. Vehicle: **2023 Honda Civic Sport Hatchback** — **classic 500k CAN** (Bosch B harness, no red panda; verified via comma docs/opendbc). This guide takes the project from a breadboard to a documented, reproducible open-hardware instrument.
+> Companion to the design notes. Vehicle: **2023 Honda Civic Sport Hatchback** — **classic 500k CAN** (Bosch B harness, no red panda; verified via comma docs/opendbc). This guide takes the project from a breadboard to a documented, reproducible open-hardware instrument.
 
 ## Design principles (why this is built the way it is)
 - **Open everything.** KiCad (PCB), FreeCAD/OpenSCAD (enclosure), sigrok/PulseView (analysis), SocketCAN + `python-can`/`cantools` + `opendbc` (CAN). Licenses: **CERN-OHL-S** (hardware), **MIT/GPL** (software), **CC-BY-SA** (docs).
 - **Reproducible = cheap + universal parts + a flashable image + a full BOM.** The reference build must be buildable by a stranger from the repo alone (that's the citizen-science thesis).
-- **Modular.** Qwiic/STEMMA-QT (JST-SH I²C) for solder-free sensor swap; one driver plugin per sensor + a `sensor_manifest.yaml` (same IoC/"design-principle-C" pattern as the Helios connectors).
-- **Read-only on the car bus.** Sniff, never actuate (see the safety note in [[helios-daq]] §10).
+- **Modular.** Qwiic/STEMMA-QT (JST-SH I²C) for solder-free sensor swap; one driver plugin per sensor + a `sensor_manifest.yaml` (same IoC/"design-principle-C" pattern as the homelab connectors).
+- **Read-only on the car bus.** Sniff, never actuate (see the safety note in the design notes §10).
 
 ## The build ladder (each rung ships a working thing)
 1. **Breadboard / dev-board** — one sensor at a time, prove each protocol, watch it on a logic analyzer.
@@ -80,4 +80,4 @@ This block diagram + the `v1-BOM.csv` in this folder are exactly what you captur
 - **First-principles data**: 3-axis accel/gyro/mag; lat/lon/alt/speed/heading/PPS; pressure/temp/humidity; every CAN signal; voltage/current; PM/CO₂/VOC; lux; audio; RF spectral power; radiation counts; video frames; wall-clock.
 - **Higher-order (fused)**: attitude & true vehicle-frame g (Madgwick/Kalman); GPS+IMU dead-reckoning; road roughness/IRI; understeer/oversteer & slip (wheel speeds + yaw + steer); cornering technique & grip estimate; braking smoothness (brake pressure + jerk); driveline efficiency; vibration spectroscopy (accel-FFT → resonances → Hyperion seed); acoustic road-surface classification; air-quality exposure map; RF environment map; background-radiation map; vehicle-health/predictive maintenance; per-drive digital twin / driver score; vision lane-keeping + Mapillary.
 
-*See [[helios-daq]] §10 for the CAN stack detail, and the `car-daq-driver-plan.md` Part VII for the server-side architecture.*
+*See the design notes §10 for the CAN stack detail, and the `car-daq-driver-plan.md` Part VII for the server-side architecture.*
