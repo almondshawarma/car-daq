@@ -17,8 +17,9 @@ feature extraction → state estimation) that underlies a plasma diagnostic; it 
 
 - `hardware/` : KiCad schematics/PCB (the carrier board, then integrated versions), datasheets, wiring.
 - `analysis/` : parsers, sensor drivers, the logger, and derived-quantity notebooks (IMU fusion, IRI, CAN decode).
-- `docs/` : build guide, **Pi bring-up** (`PI-SETUP.md`), BOM, calibration, and reproducibility notes.
-- `scripts/` : `pi-bootstrap.sh` — idempotent one-shot Pi provisioning (buses, toolchain, gpsd, Tailscale).
+- `docs/` : [`BUILD-GUIDE`](docs/BUILD-GUIDE.md) · [`PI-SETUP`](docs/PI-SETUP.md) (bring-up) · [`SDR-HUB`](docs/SDR-HUB.md) (in-car SDR/hub) · [`ROADMAP`](docs/ROADMAP.md) (ops + data model + projects) · [`THEORY`](docs/THEORY.md) (the physics/math) · BOM.
+- `deploy/civic/` : the in-car service stack (Docker) — hub, OpenWebRX, ADS-B, rtl_433, control plane, GPS dashboard.
+- `scripts/` : `pi-bootstrap.sh` — idempotent one-shot Pi provisioning (buses, toolchain, gpsd, Tailscale, Docker/SDR).
 - `CLAUDE.md` : project + homelab briefing for AI-assisted sessions.
 
 ## Background
