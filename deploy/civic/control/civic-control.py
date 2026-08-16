@@ -3,13 +3,19 @@
 
 Runs on the Pi as a systemd service (root, so it can drive docker + read gpsd).
 Lets the static hub page — from a phone, no SSH — switch the single RTL-SDR
-between modes and read live GPS + recent 433 MHz decodes.
+between modes and read live GPS + recent 433/315 MHz decodes.
 
-Endpoints (all CORS-open):
-  POST /mode/<sdr|adsb|ism>   switch the dongle; returns {ok, mode, output}
-  GET  /status                {mode, containers:[...]}
-  GET  /gps                   latest gpsd fix {mode, lat, lon, speed_kph, ...}
-  GET  /ism                   {decodes:[...]}  recent rtl_433 JSON lines
+Radio modes (mutually exclusive — one dongle):
+  sdr   OpenWebRX (:8073)                     interactive explore
+  adsb  dump1090 (:8080)                       aircraft map
+  ism   rtl_433 hop 315 + 433.92 MHz           weather/ISM + opportunistic TPMS
+  tpms  rtl_433 fixed 315 MHz                  US tyre sensors (never hops away)
+
+Endpoints (CORS-open):
+  POST /mode/<sdr|adsb|ism|tpms>   switch; returns {ok, mode, output}
+  GET  /status                     {mode, containers:[...]}
+  GET  /gps                        latest gpsd fix {mode, lat, lon, speed_kph, ...}
+  GET  /ism                        {running, decodes:[...]}  recent rtl_433 lines (incl. rssi)
 """
 import json, subprocess
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -18,7 +24,10 @@ PORT      = 8099
 CIVIC_DIR = "/home/amans/civic"
 COMPOSE   = ["docker", "compose", "-f", f"{CIVIC_DIR}/docker-compose.yml",
              "--project-directory", CIVIC_DIR]
-RTL       = "civic-rtl433"          # background rtl_433 container name
+RTL_ISM   = "civic-rtl433"     # hopping 315 + 433.92
+RTL_TPMS  = "civic-tpms"       # fixed 315 MHz
+RTL_IMG   = "hertzg/rtl_433:latest"
+USB       = "/dev/bus/usb:/dev/bus/usb"
 
 
 def sh(cmd, timeout=180):
@@ -34,35 +43,53 @@ def running():
     return set(out.split())
 
 
+def rtl_container():
+    r = running()
+    if RTL_TPMS in r: return RTL_TPMS
+    if RTL_ISM in r:  return RTL_ISM
+    return None
+
+
 def current_mode():
     r = running()
-    if RTL in r:        return "ism"
+    if RTL_TPMS in r:   return "tpms"
+    if RTL_ISM in r:    return "ism"
     if "dump1090" in r: return "adsb"
     if "openwebrx" in r: return "sdr"
     return "idle"
 
 
+def _drop_rtl():
+    sh(["docker", "rm", "-f", RTL_ISM, RTL_TPMS], 30)
+
+
+def _run_rtl(name, freqs, hop=False):
+    cmd = ["docker", "run", "-d", "--name", name, "--device", USB, RTL_IMG]
+    for f in freqs:
+        cmd += ["-f", f]
+    if hop:
+        cmd += ["-H", "20"]
+    cmd += ["-M", "level", "-F", "json"]   # -M level -> rssi/snr in each decode
+    return sh(cmd, 120)
+
+
 def set_mode(mode):
     if mode == "sdr":
-        sh(["docker", "rm", "-f", RTL], 30)
-        sh(COMPOSE + ["stop", "dump1090"], 60)
+        _drop_rtl(); sh(COMPOSE + ["stop", "dump1090"], 60)
         return sh(COMPOSE + ["up", "-d", "hub", "openwebrx"], 120)
     if mode == "adsb":
-        sh(["docker", "rm", "-f", RTL], 30)
-        sh(COMPOSE + ["stop", "openwebrx"], 60)
+        _drop_rtl(); sh(COMPOSE + ["stop", "openwebrx"], 60)
         return sh(COMPOSE + ["--profile", "adsb", "up", "-d", "hub", "dump1090"], 300)
     if mode == "ism":
-        sh(COMPOSE + ["stop", "openwebrx", "dump1090"], 60)
-        sh(["docker", "rm", "-f", RTL], 30)
-        # hop 315 MHz (US TPMS) + 433.92 MHz (weather / EU), log JSON to stdout
-        return sh(["docker", "run", "-d", "--name", RTL,
-                   "--device", "/dev/bus/usb:/dev/bus/usb", "hertzg/rtl_433:latest",
-                   "-f", "315M", "-f", "433.92M", "-H", "20", "-F", "json"], 120)
+        sh(COMPOSE + ["stop", "openwebrx", "dump1090"], 60); _drop_rtl()
+        return _run_rtl(RTL_ISM, ["315M", "433.92M"], hop=True)
+    if mode == "tpms":
+        sh(COMPOSE + ["stop", "openwebrx", "dump1090"], 60); _drop_rtl()
+        return _run_rtl(RTL_TPMS, ["315M"])          # fixed on 315 — never hops off your tyres
     return 1, f"unknown mode {mode}"
 
 
 def gps():
-    """Read a few gpsd reports and fold the latest TPV + SKY into one dict."""
     out = {"mode": 0, "lat": None, "lon": None, "speed_kph": None,
            "alt_m": None, "track_deg": None, "sats_used": None,
            "sats_seen": None, "hdop": None, "ts": None}
@@ -82,7 +109,7 @@ def gps():
                           ("track_deg", "track"), ("ts", "time")):
                 if mk in m:
                     out[k] = m[mk]
-            if "speed" in m:                       # m/s -> km/h
+            if "speed" in m:
                 out["speed_kph"] = round(m["speed"] * 3.6, 1)
         elif c == "SKY":
             if "nSat" in m: out["sats_seen"] = m["nSat"]
@@ -91,10 +118,11 @@ def gps():
     return out
 
 
-def ism_decodes(n=60):
-    if RTL not in running():
-        return {"running": False, "decodes": []}
-    _, raw = sh(["docker", "logs", "--tail", str(n), RTL], 15)
+def ism_decodes(n=80):
+    cont = rtl_container()
+    if not cont:
+        return {"running": False, "mode": current_mode(), "decodes": []}
+    _, raw = sh(["docker", "logs", "--tail", str(n), cont], 15)
     decs = []
     for line in raw.splitlines():
         line = line.strip()
@@ -103,7 +131,7 @@ def ism_decodes(n=60):
                 decs.append(json.loads(line))
             except ValueError:
                 pass
-    return {"running": True, "decodes": decs[-n:]}
+    return {"running": True, "mode": current_mode(), "decodes": decs[-n:]}
 
 
 class H(BaseHTTPRequestHandler):
@@ -122,8 +150,7 @@ class H(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/status":
-            self._send(200, {"mode": current_mode(),
-                             "containers": sorted(running())})
+            self._send(200, {"mode": current_mode(), "containers": sorted(running())})
         elif self.path == "/gps":
             self._send(200, gps())
         elif self.path == "/ism":
@@ -134,7 +161,7 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path.startswith("/mode/"):
             mode = self.path.rsplit("/", 1)[-1]
-            if mode not in ("sdr", "adsb", "ism"):
+            if mode not in ("sdr", "adsb", "ism", "tpms"):
                 return self._send(400, {"error": "bad mode"})
             rc, out = set_mode(mode)
             self._send(200 if rc == 0 else 500,
@@ -142,7 +169,7 @@ class H(BaseHTTPRequestHandler):
         else:
             self._send(404, {"error": "not found"})
 
-    def log_message(self, *a):   # quiet
+    def log_message(self, *a):
         pass
 
 

@@ -74,7 +74,8 @@ footer{position:relative;z-index:1;margin-top:2.5rem;font-family:var(--mono);fon
     <div class="modes-btns">
       <button class="mbtn" data-mode="sdr">SDR · Explore</button>
       <button class="mbtn" data-mode="adsb">ADS-B · Planes</button>
-      <button class="mbtn" data-mode="ism">433 · TPMS/ISM</button>
+      <button class="mbtn" data-mode="tpms">315 · TPMS</button>
+      <button class="mbtn" data-mode="ism">433 · ISM/Weather</button>
     </div>
     <div class="modes-out" id="mode-out"></div>
   </section>
@@ -153,7 +154,7 @@ mbtns.forEach(b=>b.onclick=async()=>{
   try{
     const r=await fetch(`${CTRL}/mode/${mode}`,{method:'POST'}); const j=await r.json();
     curMode = j.mode;
-    mout.textContent = j.ok?`Now in ${j.mode.toUpperCase()} mode.${mode==='ism'?' Open the GPS & Sensors tile for the 433 feed.':''}`:`Failed: ${(j.output||'').slice(-160)}`;
+    mout.textContent = j.ok?`Now in ${j.mode.toUpperCase()} mode.${(mode==='ism'||mode==='tpms')?' Open the GPS & Sensors tile for the feed.':''}`:`Failed: ${(j.output||'').slice(-160)}`;
   }catch(e){ mout.textContent='control offline (:8099)'; }
   mbtns.forEach(x=>x.disabled=false); refreshMode(); svc.forEach(ping);
 });

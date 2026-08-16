@@ -30,6 +30,7 @@ h1{font-size:1.6rem;font-weight:600}.back{font-family:var(--mono);font-size:11px
 .feed{background:var(--bg2);border:1px solid var(--border);border-radius:3px;max-height:220px;overflow:auto;font-family:var(--mono);font-size:11px}
 .row{display:flex;gap:.6rem;padding:.4rem .7rem;border-bottom:1px solid var(--border)}
 .row .m{color:var(--amber);min-width:120px}.row .d{color:var(--dim);flex:1;word-break:break-word}
+.row .sig{color:var(--blue);font-size:10px;white-space:nowrap;margin-left:.4rem}
 .hint{font-family:var(--mono);font-size:10px;color:var(--muted);padding:.7rem}
 </style>
 </head>
@@ -52,8 +53,8 @@ h1{font-size:1.6rem;font-weight:600}.back{font-family:var(--mono);font-size:11px
 
 <div id="map"></div>
 
-<div class="sec">433 MHz feed <span id="ismstate" style="color:var(--muted)">— switch to 433 mode on the hub</span></div>
-<div class="feed" id="feed"><div class="hint">Nothing yet. Tap <b>433 MHz</b> on the hub, then TPMS/weather decodes stream here.</div></div>
+<div class="sec">TPMS / 433 feed <span id="ismstate" style="color:var(--muted)">— switch to a 315/433 mode on the hub</span></div>
+<div class="feed" id="feed"><div class="hint">Nothing yet. Tap <b>315 · TPMS</b> or <b>433 · ISM</b> on the hub — decodes (with signal strength) stream here.</div></div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
@@ -93,10 +94,12 @@ async function pollIsm(){
     if(j.running && j.decodes.length){
       const seen=new Map();
       j.decodes.forEach(d=>{const key=(d.model||'?')+'/'+(d.id??'');seen.set(key,d);});
+      const hide=['time','mic','model','id','rssi','snr','noise','mod','freq','freq1','freq2'];
       $('feed').innerHTML = [...seen.values()].slice(-40).reverse().map(d=>{
-        const bits=Object.entries(d).filter(([k])=>!['time','mic','model','id'].includes(k))
+        const sig = d.rssi!=null?`<span class="sig">${(+d.rssi).toFixed(0)} dB</span>`:'';
+        const bits=Object.entries(d).filter(([k])=>!hide.includes(k))
           .map(([k,v])=>`${k}=${v}`).join(' ');
-        return `<div class="row"><span class="m">${d.model||'?'}${d.id!=null?' ['+d.id+']':''}</span><span class="d">${bits}</span></div>`;
+        return `<div class="row"><span class="m">${d.model||'?'}${d.id!=null?' ['+d.id+']':''}</span><span class="d">${bits}</span>${sig}</div>`;
       }).join('');
     }
   }catch(e){}

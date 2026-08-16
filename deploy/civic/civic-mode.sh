@@ -4,7 +4,8 @@
 #
 #   civic-mode sdr      # OpenWebRX  -> http://<host>:8073   (interactive explore)
 #   civic-mode adsb     # dump1090   -> http://<host>:8080   (aircraft map)
-#   civic-mode ism      # rtl_433 433.92 MHz sniff (foreground; Ctrl-C to stop)
+#   civic-mode ism      # rtl_433 hop 315 + 433.92 MHz (weather/ISM + opportunistic TPMS)
+#   civic-mode tpms     # rtl_433 fixed 315 MHz (US tyre sensors — never hops away)
 #   civic-mode status   # what's running
 #
 # Install: ln -s ~/civic/civic-mode.sh /usr/local/bin/civic-mode
@@ -24,10 +25,14 @@ case "${1:-status}" in
     echo "ADS-B mode  ->  http://$host:8080  (needs sky view / roof antenna for planes)" ;;
   ism)
     $DC stop openwebrx dump1090 >/dev/null 2>&1 || true
-    echo "433 MHz sniff (Ctrl-C to stop)…"
-    $DC --profile ism run --rm rtl_433 -f 433.92M -F json ;;
+    echo "hopping 315 + 433.92 MHz (Ctrl-C to stop)..."
+    $DC --profile ism run --rm rtl_433 -f 315M -f 433.92M -H 20 -M level -F json ;;
+  tpms)
+    $DC stop openwebrx dump1090 >/dev/null 2>&1 || true
+    echo "fixed 315 MHz - US TPMS (Ctrl-C to stop)..."
+    $DC --profile ism run --rm rtl_433 -f 315M -M level -F json ;;
   status)
     $DC ps ;;
   *)
-    echo "usage: civic-mode [sdr|adsb|ism|status]" >&2; exit 1 ;;
+    echo "usage: civic-mode [sdr|adsb|ism|tpms|status]" >&2; exit 1 ;;
 esac

@@ -47,9 +47,19 @@ unchanged" rule as the rest of Helios.
 | GPS/telemetry dash | 80 `/gps.html` | live map + speed + sats + 433 feed, from gpsd | ✅ scaffolded |
 | **civic-control** | 8099 | phone-friendly control plane: mode-switch buttons + `/gps` + `/ism` JSON APIs behind the hub | ✅ live (systemd) |
 
-**Phone control:** the hub's three **Radio mode** buttons POST to `civic-control` (`/mode/sdr\|adsb\|ism`),
-so you switch the dongle from a phone with no SSH. In `ism` mode it runs a background `rtl_433` hopping
-**315 MHz (US TPMS) + 433.92 MHz (weather/EU)**; decodes stream into the GPS dashboard's 433 feed.
+**Phone control:** the hub's four **Radio mode** buttons POST to `civic-control` (`/mode/sdr\|adsb\|tpms\|ism`),
+so you switch the dongle from a phone with no SSH:
+- `tpms` — `rtl_433` **fixed on 315 MHz** (US tyre sensors; never hops away — best for capturing your own tyres)
+- `ism`  — `rtl_433` **hopping 315 + 433.92 MHz** (weather/EU devices + opportunistic TPMS)
+
+Both capture **RSSI** (rtl_433 `-M level`); decodes + signal strength stream into the GPS dashboard's
+TPMS/433 feed. Exactly one radio mode is ever active (one dongle) — the SDR/ADS-B tiles show *inactive*,
+not *offline*, for whichever isn't running.
+
+> **Reading TPMS:** `model` is the sensor's protocol/vendor family (e.g. `Toyota`, `Schrader`) — a **nearby
+> car**, not necessarily yours; `id` is that sensor's unique code. `rssi` (dB, less-negative = stronger)
+> is a rough proximity hint only — true ranging needs multiple receivers (TDOA) or logging RSSI vs. GPS
+> across a drive to estimate a source location (see roadmap).
 
 > `rtl_433` proof: a 25 s indoor listen decoded neighbourhood **Acurite-5n1** and **Oregon THGR122N**
 > weather sensors — pipeline confirmed; TPMS will appear while driving.
@@ -104,8 +114,13 @@ give guests a curated read-only subset on the AP.**
 - [x] nginx hub page (`:80`) + Helios homepage "Car · civic" tile
 - [x] dump1090 (ADS-B) + rtl_433 (TPMS/ISM) wired as profile-gated switch-to modes
       (rtl_433 verified live — decoded neighbourhood Acurite/Oregon weather sensors)
+- [x] phone-friendly control plane (`civic-control` :8099) + mode-switch buttons on the hub
+- [x] GPS/telemetry dashboard (`/gps.html`) — live speed/pos/sats/map + TPMS-433 feed from gpsd
+- [x] dedicated **315 MHz TPMS mode** (fixed, never hops) + **RSSI** capture (`-M level`)
 - [ ] admin user + enable the RTL-SDR device profile in OpenWebRX (interactive)
+- [ ] offline basemap tiles for the GPS map (car AP has no internet uplink)
 - [ ] **#3 — DEFERRED:** guest Wi-Fi AP + captive portal + curated guest hub, with
       interface/firewall binding. Design is above ("two planes"). Held until it can be
       tested *in the car* — reconfiguring `wlan0` risks locking us out of the Pi remotely.
-- [ ] geotag SDR observations with GPS → RF maps; route RF-anomaly baseline
+- [ ] geotag decodes (RSSI + GPS) → RF maps + **RF-source geolocation from the moving platform**
+      (log RSSI vs. position over a drive, estimate transmitter locations); route RF-anomaly baseline
