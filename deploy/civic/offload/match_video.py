@@ -8,10 +8,14 @@ gps.csv time window overlaps, transcodes a 480p proxy into TRIPS/<trip>/video/, 
 appends a segment {file, start, end} (epoch seconds) to that trip's video_manifest.json.
 The viewer then time-syncs it — no per-trip config, just drop files in whenever.
 
-Usage:  match_video.py <drop_dir> [--trips DIR]
+Usage:  match_video.py <drop_dir>
 Env:    CARWEB_TRIPS (default /mnt/data/helios/car/trips)
-Note:   assumes the dashcam clock = this host's local time. Set the box's TZ to match,
-        or adjust VIOFO_TZ_OFFSET_H (hours) if the dashcam clock is offset.
+Note:   VIOFO filenames carry the dashcam's WALL-CLOCK time. The Obelisk runs UTC, so run
+        this with TZ set to the dashcam's timezone and the local->UTC conversion (incl. DST)
+        is handled for you:
+            TZ='America/Chicago' python3 match_video.py /mnt/data/helios/car/video-inbox
+        (VIOFO_TZ_OFFSET_H is a fallback additive hours-correction if you can't set TZ.)
+        Requires ffmpeg + ffprobe on the host.
 """
 import json, os, re, subprocess, sys, time
 

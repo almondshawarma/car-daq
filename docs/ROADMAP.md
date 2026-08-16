@@ -52,6 +52,8 @@ files on the Obelisk whenever (no automatic Pi upload needed), run `offload/matc
 each clip's start (VIOFO filename `YYYY_MMDD_HHMMSS`, else mtime) + duration (ffprobe), finds the trip whose
 `gps.csv` window overlaps, transcodes a 480p proxy, and writes the manifest. Footage aligns to the
 already-uploaded telemetry purely by wall-clock — exactly the "upload later, match by GPS/time" flow.
+**Drop clips at `/mnt/data/helios/car/video-inbox/` on the Obelisk; exact ThinkPad/WSL steps in
+[`../deploy/civic/offload/README.md`](../deploy/civic/offload/README.md).**
 
 ## 3. Data model — what to record, and where ("right data, right store")
 
