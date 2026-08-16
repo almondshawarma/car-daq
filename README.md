@@ -17,7 +17,8 @@ feature extraction → state estimation) that underlies a plasma diagnostic; it 
 
 - `hardware/` : KiCad schematics/PCB (the carrier board, then integrated versions), datasheets, wiring.
 - `analysis/` : parsers, sensor drivers, the logger, and derived-quantity notebooks (IMU fusion, IRI, CAN decode).
-- `docs/` : build guide, BOM, calibration, and reproducibility notes.
+- `docs/` : build guide, **Pi bring-up** (`PI-SETUP.md`), BOM, calibration, and reproducibility notes.
+- `scripts/` : `pi-bootstrap.sh` — idempotent one-shot Pi provisioning (buses, toolchain, gpsd, Tailscale).
 - `CLAUDE.md` : project + homelab briefing for AI-assisted sessions.
 
 ## Background
@@ -32,9 +33,11 @@ spectroscopy, air-quality and RF maps. See `docs/` and the vault `BUILD-GUIDE.md
 
 - **Done:** server-side foundation on the Obelisk (InfluxDB `car` bucket, `car_ingest.py`, Grafana dashboard);
   v1 BOM + build ladder speced; CAN bus type verified (classic, not FD).
-- **Have:** VIOFO A229 Plus dashcam. **Incoming:** Raspberry Pi 5 (4 GB).
-- **Next:** interim phone-based GPS+IMU capture → build the parser around the first real drive → order v1 parts
-  → breadboard bring-up (Rung 1) → the integrated logger (Rung 2) → PCB (Rung 4) → enclosure (Rung 5).
+- **Done:** Pi 5 (`civic`) headless bring-up — GPS (3D fix) + gpsd, I²C/SPI enabled, Tailscale, key-based SSH.
+  Fully reproducible via [`docs/PI-SETUP.md`](docs/PI-SETUP.md) + [`scripts/pi-bootstrap.sh`](scripts/pi-bootstrap.sh).
+- **Have:** VIOFO A229 Plus dashcam; Pi 5 (4 GB); VK-162 GPS, GY-521 IMU, GY-BME280, MCP2515.
+- **Next:** F-M jumpers → breadboard the I²C sensors + MCP2515 CAN tap (Rung 1) → first real drive → the
+  integrated logger (Rung 2) → PCB (Rung 4) → enclosure (Rung 5).
 
 ## See also
 

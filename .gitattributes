@@ -1,3 +1,7 @@
+# ── Line endings ──────────────────────────────────────────────────────────────
+# Shell scripts must stay LF or they won't run on Linux (the Pi).
+*.sh text eol=lf
+
 # ── Git LFS tracked types ─────────────────────────────────────────────────────
 # CAD / 3D
 *.stl filter=lfs diff=lfs merge=lfs -text
