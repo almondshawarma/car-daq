@@ -67,7 +67,10 @@ The Pi has **one WiFi radio** → it is a client **or** an AP, not both. Set Net
 
 ## 6. Path to `daq.amansharmanuclear.com`
 
-1. **Recording layer** — geotagged logger (no jumpers needed). *Everything below draws from it.*
+1. **Recording layer** ✅ — `civic-recorder` (systemd) writes per-drive `track.jsonl` (GPS ~1 Hz) +
+   `decodes.jsonl` (RF decodes joined to position) under `~/civic/data/drives/<id>/`; one drive per
+   power-on. Live status via `civic-control` `/rec` + a REC badge on the GPS dashboard. *Everything below
+   draws from it.* Next: the per-drive processor (step 2).
 2. **Per-drive processor** — raw drive → artifacts (GeoJSON, map PNGs, source estimates, summaries).
 3. **Aggregate store** — the career dataset: RF-source catalog, road-quality map, TPMS census, radiation map.
 4. **Publish app** — render aggregates (reuse the Leaflet/uPlot viewer) + **downloadable open data**.

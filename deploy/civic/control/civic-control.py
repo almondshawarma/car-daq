@@ -17,11 +17,12 @@ Endpoints (CORS-open):
   GET  /gps                        latest gpsd fix {mode, lat, lon, speed_kph, ...}
   GET  /ism                        {running, decodes:[...]}  recent rtl_433 lines (incl. rssi)
 """
-import json, subprocess
+import json, os, subprocess, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT      = 8099
 CIVIC_DIR = "/home/amans/civic"
+DRIVES    = "/home/amans/civic/data/drives"
 COMPOSE   = ["docker", "compose", "-f", f"{CIVIC_DIR}/docker-compose.yml",
              "--project-directory", CIVIC_DIR]
 RTL_ISM   = "civic-rtl433"     # hopping 315 + 433.92
@@ -118,6 +119,28 @@ def gps():
     return out
 
 
+def rec_status():
+    try:
+        drives = sorted(d for d in os.listdir(DRIVES)
+                        if os.path.isdir(os.path.join(DRIVES, d)))
+    except OSError:
+        return {"recording": False, "drives": 0}
+    if not drives:
+        return {"recording": False, "drives": 0}
+    cur = os.path.join(DRIVES, drives[-1])
+    track = os.path.join(cur, "track.jsonl")
+    def cnt(fn):
+        p = os.path.join(cur, fn)
+        try:
+            with open(p) as f:
+                return sum(1 for _ in f)
+        except OSError:
+            return 0
+    fresh = os.path.exists(track) and (time.time() - os.path.getmtime(track) < 15)
+    return {"recording": fresh, "drive": drives[-1], "drives": len(drives),
+            "track_points": cnt("track.jsonl"), "decodes": cnt("decodes.jsonl")}
+
+
 def ism_decodes(n=80):
     cont = rtl_container()
     if not cont:
@@ -155,6 +178,8 @@ class H(BaseHTTPRequestHandler):
             self._send(200, gps())
         elif self.path == "/ism":
             self._send(200, ism_decodes())
+        elif self.path == "/rec":
+            self._send(200, rec_status())
         else:
             self._send(404, {"error": "not found"})
 
