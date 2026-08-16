@@ -186,4 +186,5 @@ ssh amans@civic 'bash pi-bootstrap.sh can 8000000'
 - [x] **GPS (VK-162)** — 3D fix, gpsd auto-starting
 - [x] I²C + SPI enabled
 - [x] Tailscale — `civic` on the tailnet (stable address)
+- [x] **RTL-SDR + OpenWebRX** — dongle freed from DVB driver, `:8073` live (see [`SDR-HUB.md`](SDR-HUB.md))
 - [ ] MCP2515 / GY-521 / GY-BME280 — waiting on F-M jumpers, then wire + verify

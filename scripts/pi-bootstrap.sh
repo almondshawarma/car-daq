@@ -60,6 +60,40 @@ CFG
   sudo systemctl restart gpsd.socket gpsd
 }
 
+install_sdr(){
+  log "Installing rtl-sdr + freeing the dongle from the DVB-T TV driver"
+  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y rtl-sdr
+  sudo tee /etc/modprobe.d/blacklist-rtl-dvb.conf >/dev/null <<'BL'
+blacklist dvb_usb_rtl28xxu
+blacklist rtl2832
+blacklist rtl2830
+blacklist rtl2832_sdr
+BL
+  sudo modprobe -r rtl2832_sdr dvb_usb_rtl28xxu 2>/dev/null || true
+  echo "Verify:  rtl_test -t   (expect 'Found Rafael Micro R820T tuner')"
+}
+
+install_docker(){
+  if command -v docker >/dev/null; then
+    log "Docker already installed ($(docker --version))"
+  else
+    log "Installing Docker"
+    curl -fsSL https://get.docker.com | sudo sh
+    sudo usermod -aG docker "$USER"
+    echo "Log out/in (or 'newgrp docker') for group membership; until then use 'sudo docker'."
+  fi
+}
+
+# Deploy/refresh the in-car service stack (OpenWebRX etc.) from deploy/civic/.
+deploy_civic_stack(){
+  log "Bringing up the civic stack (~/civic/docker-compose.yml)"
+  [ -f "$HOME/civic/docker-compose.yml" ] || { echo "No ~/civic/docker-compose.yml — scp deploy/civic/ over first." >&2; return 1; }
+  ( cd "$HOME/civic" && sudo docker compose up -d )
+  echo "OpenWebRX -> http://\$(hostname):8073   (first run: docker exec -it openwebrx openwebrx admin adduser admin)"
+}
+
+run_sdr(){ require_pi; install_sdr; install_docker; }
+
 # Run ONLY after the MCP2515 CAN board is physically wired (SPI + INT on GPIO25).
 # Crystal must match the module's marking: 8.000 -> 8000000, 16.000 -> 16000000.
 enable_mcp2515(){
@@ -89,7 +123,9 @@ NEXT
 }
 
 case "${1:-all}" in
-  all) run_all ;;
-  can) require_pi; enable_mcp2515 "${2:-8000000}" ;;
-  *)   echo "usage: $0 [all | can [8000000|16000000]]" >&2; exit 1 ;;
+  all)   run_all ;;
+  sdr)   run_sdr ;;                                   # rtl-sdr + DVB blacklist + Docker
+  stack) require_pi; deploy_civic_stack ;;            # docker compose up the civic services
+  can)   require_pi; enable_mcp2515 "${2:-8000000}" ;;# MCP2515 overlay (after wiring)
+  *)     echo "usage: $0 [all | sdr | stack | can [8000000|16000000]]" >&2; exit 1 ;;
 esac
