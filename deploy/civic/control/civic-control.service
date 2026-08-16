@@ -1,0 +1,13 @@
+[Unit]
+Description=civic control plane (SDR mode switch + GPS/ISM API for the hub)
+After=docker.service gpsd.service
+Wants=docker.service
+
+[Service]
+# Root so it can drive docker and read gpsd without sudo/tty juggling.
+ExecStart=/usr/bin/python3 /home/amans/civic/control/civic-control.py
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

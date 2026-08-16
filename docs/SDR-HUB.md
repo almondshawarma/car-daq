@@ -44,7 +44,12 @@ unchanged" rule as the rest of Helios.
 | **OpenWebRX** | 8073 | Browser SDR: waterfall + tune/listen, multi-user (the "SDR# served") | ✅ live |
 | dump1090 / tar1090 | 8080 | ADS-B aircraft map | wired (profile `adsb`) |
 | rtl_433 | — | 315/433 MHz decodes (TPMS, weather, ISM) → MQTT/InfluxDB | ✅ verified (profile `ism`) |
-| GPS/sensor dashboard | — | live map + telemetry (the `viewer/`, made live) | planned |
+| GPS/telemetry dash | 80 `/gps.html` | live map + speed + sats + 433 feed, from gpsd | ✅ scaffolded |
+| **civic-control** | 8099 | phone-friendly control plane: mode-switch buttons + `/gps` + `/ism` JSON APIs behind the hub | ✅ live (systemd) |
+
+**Phone control:** the hub's three **Radio mode** buttons POST to `civic-control` (`/mode/sdr\|adsb\|ism`),
+so you switch the dongle from a phone with no SSH. In `ism` mode it runs a background `rtl_433` hopping
+**315 MHz (US TPMS) + 433.92 MHz (weather/EU)**; decodes stream into the GPS dashboard's 433 feed.
 
 > `rtl_433` proof: a 25 s indoor listen decoded neighbourhood **Acurite-5n1** and **Oregon THGR122N**
 > weather sensors — pipeline confirmed; TPMS will appear while driving.
