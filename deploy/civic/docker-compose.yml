@@ -1,60 +1,69 @@
 # Helios Car DAQ — the `civic` in-car service stack (runs ON the Pi)
 #
 # Deploy:
-#   scp -r deploy/civic amans@civic:~/         # or rsync
+#   scp -r deploy/civic amans@civic:~/          # or rsync
 #   ssh amans@civic 'cd ~/civic && docker compose up -d'
 #
 # Prereqs on the Pi (see scripts/pi-bootstrap.sh):
-#   - Docker + compose plugin        ->  pi-bootstrap.sh sdr
-#   - rtl-sdr installed + DVB-T driver blacklisted (so the dongle is free for SDR)
+#   - Docker + compose plugin                     ->  pi-bootstrap.sh sdr
+#   - rtl-sdr installed + DVB-T driver blacklisted (so the dongle is free)
 #
-# ONE-DONGLE CONSTRAINT: a single RTL-SDR can only feed ONE consumer at a time
-# (it tunes one frequency). OpenWebRX is the interactive "explore" tool; the
-# dedicated decoders (dump1090 / rtl_433) are switch-to sessions — do not run
-# them at the same time as OpenWebRX on the same dongle. Add a second dongle per
-# always-on decoder for simultaneous use.
+# ONE-DONGLE CONSTRAINT: a single RTL-SDR tunes ONE frequency at a time, so its
+# consumers are MUTUALLY EXCLUSIVE. Default `up` starts only the always-on,
+# non-radio services (hub) + OpenWebRX. The decoders below are behind compose
+# PROFILES so they never auto-start and fight for the dongle. Switch modes:
+#   docker compose stop openwebrx && docker compose --profile adsb up -d   # planes
+#   docker compose --profile adsb down && docker compose start openwebrx   # back to explore
+#   docker compose --profile ism  run --rm rtl_433                          # 433 MHz sniff
+# For simultaneous decoders, add one dongle per always-on task.
 
 services:
-  # --- SDR: browser-based receiver (waterfall + tune/listen), multi-user -------
+  # --- The hub: nginx landing page, one tile per service (port 80) -------------
+  hub:
+    image: nginx:alpine
+    container_name: civic-hub
+    restart: unless-stopped
+    ports: ["80:80"]
+    volumes:
+      - ./hub:/usr/share/nginx/html:ro
+
+  # --- SDR: browser receiver (waterfall + tune/listen), multi-user -------------
   openwebrx:
     image: jketterl/openwebrx:latest
     container_name: openwebrx
     restart: unless-stopped
     ports: ["8073:8073"]
     devices:
-      - "/dev/bus/usb:/dev/bus/usb"   # RTL-SDR USB passthrough
+      - "/dev/bus/usb:/dev/bus/usb"        # RTL-SDR USB passthrough
     volumes:
       - openwebrx-settings:/var/lib/openwebrx
       - openwebrx-etc:/etc/openwebrx
     # First run: docker exec -it openwebrx openwebrx admin adduser admin
     # Then Settings -> SDR devices -> enable RTL-SDR.
 
-  # --- ADS-B: aircraft overhead (uncomment to switch the dongle to ADS-B) ------
-  # dump1090:
-  #   image: mikenye/readsb-protobuf:latest      # or ghcr.io/sdr-enthusiasts/docker-adsb-ultrafeeder
-  #   container_name: dump1090
-  #   restart: unless-stopped
-  #   devices: ["/dev/bus/usb:/dev/bus/usb"]
-  #   ports: ["8080:8080"]                        # tar1090 map
-  #   environment:
-  #     - READSB_DEVICE_TYPE=rtlsdr
+  # --- ADS-B: aircraft overhead (profile: adsb) --------------------------------
+  dump1090:
+    image: ghcr.io/sdr-enthusiasts/docker-readsb-protobuf:latest
+    container_name: dump1090
+    profiles: ["adsb"]
+    restart: unless-stopped
+    devices: ["/dev/bus/usb:/dev/bus/usb"]
+    ports: ["8080:8080"]                   # tar1090 map
+    environment:
+      - READSB_DEVICE_TYPE=rtlsdr
+      - READSB_RTLSDR_DEVICE=0
+      - TZ=America/Chicago
+      - READSB_LAT=0.0                     # set from GPS/your location
+      - READSB_LON=0.0
 
-  # --- 433/315 MHz decoder: TPMS, weather stations, ISM devices ----------------
-  # rtl_433:
-  #   image: hertzg/rtl_433:latest
-  #   container_name: rtl_433
-  #   restart: unless-stopped
-  #   devices: ["/dev/bus/usb:/dev/bus/usb"]
-  #   command: ["-F", "mqtt://mqtt:1883", "-F", "json"]   # publish decodes
-
-  # --- The hub: nginx landing page with a tile per service ---------------------
-  # hub:
-  #   image: nginx:alpine
-  #   container_name: civic-hub
-  #   restart: unless-stopped
-  #   ports: ["80:80"]
-  #   volumes:
-  #     - ./hub:/usr/share/nginx/html:ro
+  # --- 433/315 MHz: TPMS, weather stations, ISM (profile: ism) -----------------
+  # Run on demand:  docker compose --profile ism run --rm rtl_433
+  rtl_433:
+    image: hertzg/rtl_433:latest
+    container_name: rtl_433
+    profiles: ["ism"]
+    devices: ["/dev/bus/usb:/dev/bus/usb"]
+    command: ["-F", "json"]                # add  -F mqtt://...  to log into the pipeline
 
 volumes:
   openwebrx-settings:

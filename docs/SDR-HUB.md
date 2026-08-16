@@ -40,11 +40,14 @@ unchanged" rule as the rest of Helios.
 
 | Service | Port | What | Status |
 |---|---|---|---|
+| **hub** (nginx) | 80 | landing page: one tile per service | ✅ live |
 | **OpenWebRX** | 8073 | Browser SDR: waterfall + tune/listen, multi-user (the "SDR# served") | ✅ live |
-| dump1090 / tar1090 | 8080 | ADS-B aircraft map | planned |
-| rtl_433 | — | 315/433 MHz decodes (TPMS, weather, ISM) → MQTT/InfluxDB | planned |
+| dump1090 / tar1090 | 8080 | ADS-B aircraft map | wired (profile `adsb`) |
+| rtl_433 | — | 315/433 MHz decodes (TPMS, weather, ISM) → MQTT/InfluxDB | ✅ verified (profile `ism`) |
 | GPS/sensor dashboard | — | live map + telemetry (the `viewer/`, made live) | planned |
-| **hub** (nginx) | 80 | landing page: one tile per service | planned |
+
+> `rtl_433` proof: a 25 s indoor listen decoded neighbourhood **Acurite-5n1** and **Oregon THGR122N**
+> weather sensors — pipeline confirmed; TPMS will appear while driving.
 
 **Deploy / update:**
 ```bash
@@ -86,8 +89,11 @@ give guests a curated read-only subset on the AP.**
 
 - [x] RTL-SDR freed from DVB driver + tested (R820T)
 - [x] OpenWebRX in Docker (`:8073`)
-- [ ] admin user + enable RTL-SDR device profile in OpenWebRX
-- [ ] dump1090 (ADS-B) + rtl_433 (TPMS/ISM) as switch-to modes
-- [ ] nginx hub page (tiles) + Helios homepage "Car DAQ" tile
-- [ ] AP + captive portal + guest hub; firewall/interface binding
+- [x] nginx hub page (`:80`) + Helios homepage "Car · civic" tile
+- [x] dump1090 (ADS-B) + rtl_433 (TPMS/ISM) wired as profile-gated switch-to modes
+      (rtl_433 verified live — decoded neighbourhood Acurite/Oregon weather sensors)
+- [ ] admin user + enable the RTL-SDR device profile in OpenWebRX (interactive)
+- [ ] **#3 — DEFERRED:** guest Wi-Fi AP + captive portal + curated guest hub, with
+      interface/firewall binding. Design is above ("two planes"). Held until it can be
+      tested *in the car* — reconfiguring `wlan0` risks locking us out of the Pi remotely.
 - [ ] geotag SDR observations with GPS → RF maps; route RF-anomaly baseline
