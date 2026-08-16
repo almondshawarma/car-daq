@@ -27,7 +27,8 @@ services:
     volumes:
       # hub mount is rw so Docker can create the nested /drives mountpoint (drive data stays :ro)
       - ./hub:/usr/share/nginx/html
-      - ./data/drives:/usr/share/nginx/html/drives:ro   # processed drive maps at /drives/<id>/drive.html
+      - ./data/drives:/usr/share/nginx/html/drives:ro       # processed drive maps at /drives/<id>/drive.html
+      - ./data/aggregate:/usr/share/nginx/html/aggregate:ro # career dataset at /aggregate/aggregate.html
 
   # --- SDR: browser receiver (waterfall + tune/listen), multi-user -------------
   openwebrx:

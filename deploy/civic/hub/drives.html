@@ -55,7 +55,8 @@ function card(d){
   }
   const view = d.processed ? `<a class="btn" href="/drives/${d.drive_id}/drive.html">View map &rarr;</a>` : '';
   return `<div class="drive"><div class="dh"><span class="did">${d.drive_id}</span>${status}</div>
-    ${stats}<div class="act"><button class="btn" data-proc="${d.drive_id}">Process</button>${view}</div></div>`;
+    ${stats}<div class="act"><button class="btn" data-proc="${d.drive_id}">Process</button>`+
+    `<button class="btn" data-conv="${d.drive_id}">&rarr; Trip</button>${view}</div></div>`;
 }
 
 async function load(){
@@ -72,6 +73,11 @@ async function load(){
       b.disabled=true; b.textContent='Processing…';
       try{ await fetch(`${API}/process/${b.dataset.proc}`,{method:'POST'}); }catch(e){}
       load();
+    });
+    list.querySelectorAll('button[data-conv]').forEach(b=>b.onclick=async()=>{
+      b.disabled=true; b.textContent='→ Trip…';
+      try{ await fetch(`${API}/convert/${b.dataset.conv}`,{method:'POST'}); }catch(e){}
+      b.textContent='→ Trip ✓'; setTimeout(()=>{b.disabled=false;b.textContent='→ Trip';},1600);
     });
   }catch(e){ list.innerHTML='<div class="hint">control offline (:8099)</div>'; }
 }

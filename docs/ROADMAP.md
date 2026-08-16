@@ -39,10 +39,19 @@ The Pi has **one WiFi radio** → it is a client **or** an AP, not both. Set Net
 **Two viewers, one pipeline.** The Pi's **drives browser** (`/drives.html`) is the *immediate edge view* — a
 lightweight map + summary available in the car right after a drive, no video. The Obelisk's existing
 **Trip Viewer** (`car-web`, :8096) is the *archival rich playback* — video-synced GPS + telemetry from
-`/mnt/data/helios/car/trips/<id>/`. They're two ends of one flow, connected by the offload: a **converter
-at sync time** maps a civic drive (`track.jsonl` + `decodes.jsonl` + video) into the Trip Viewer's trip
-format. So keep the Pi viewer lightweight (don't rebuild video sync there); the Trip Viewer is where a
-synced drive becomes a full playback. *(Converter = a near-term offload task.)*
+`/mnt/data/helios/car/trips/<id>/`. Keep the Pi viewer lightweight (don't rebuild video sync there).
+
+**Built (`offload/`):** `civic_to_trip.py` converts a drive → a trip (`gps.csv` / `imu.csv` / `session.json`,
+with `ts` in **epoch seconds** so video matches by wall-clock; `imu.csv` zeroed until the IMU is wired).
+`sync.sh` rsyncs trips + raw drives to the Obelisk (one-time Pi→Obelisk SSH key needed). The drives browser
+has a **→ Trip** button (`POST /convert`).
+
+**Video is decoupled — arrives anytime, matched by time.** The Trip Viewer *already* shows "footage
+pending" when a trip has no `video_manifest.json`, and seeks video by absolute time. So: drop dashcam SD
+files on the Obelisk whenever (no automatic Pi upload needed), run `offload/match_video.py <dir>` — it reads
+each clip's start (VIOFO filename `YYYY_MMDD_HHMMSS`, else mtime) + duration (ffprobe), finds the trip whose
+`gps.csv` window overlaps, transcodes a 480p proxy, and writes the manifest. Footage aligns to the
+already-uploaded telemetry purely by wall-clock — exactly the "upload later, match by GPS/time" flow.
 
 ## 3. Data model — what to record, and where ("right data, right store")
 
@@ -82,7 +91,9 @@ synced drive becomes a full playback. *(Converter = a near-term offload task.)*
 2. **Per-drive processor** ✅ — `process_drive.py` turns a drive into `summary.json` + `track.geojson` +
    a self-contained `drive.html` map; browse at `/drives.html`, open a drive at `/drives/<id>/drive.html`
    (via control `/drives` + `POST /process`). *Edge quick-look — complementary to the Obelisk Trip Viewer.*
-3. **Aggregate store** — the career dataset: RF-source catalog, road-quality map, TPMS census, radiation map.
+3. **Aggregate store** ✅ — `aggregate.py` → `index.json` + `all_tracks.geojson` + `tpms.json` +
+   `aggregate.html` (every track on one map, running totals, the TPMS census); browse at `/aggregate/`,
+   regenerate via `POST /aggregate`. Grows road-quality/radiation layers as sensors come online.
 4. **Publish app** — render aggregates (reuse the Leaflet/uPlot viewer) + **downloadable open data**.
 5. **Go public safely** — **Cloudflare Tunnel** on the Obelisk → the subdomain (no port-forwarding; rest of Helios stays private). **Privacy-scrub first:** geofence out home, fuzz coordinates, publish on delay, keep it aggregate.
 

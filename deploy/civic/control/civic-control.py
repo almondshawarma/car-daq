@@ -24,6 +24,8 @@ PORT      = 8099
 CIVIC_DIR = "/home/amans/civic"
 DRIVES    = "/home/amans/civic/data/drives"
 PROCESSOR = "/home/amans/civic/processor/process_drive.py"
+CONVERTER = "/home/amans/civic/offload/civic_to_trip.py"
+AGGREGATOR = "/home/amans/civic/aggregate/aggregate.py"
 COMPOSE   = ["docker", "compose", "-f", f"{CIVIC_DIR}/docker-compose.yml",
              "--project-directory", CIVIC_DIR]
 RTL_ISM   = "civic-rtl433"     # hopping 315 + 433.92
@@ -172,6 +174,14 @@ def process_drive(drive_id):
     return sh(["python3", PROCESSOR, drive_id], 120)
 
 
+def convert_trip(drive_id):
+    return sh(["python3", CONVERTER, drive_id], 120)
+
+
+def aggregate():
+    return sh(["python3", AGGREGATOR], 180)
+
+
 def ism_decodes(n=80):
     cont = rtl_container()
     if not cont:
@@ -227,6 +237,13 @@ class H(BaseHTTPRequestHandler):
         elif self.path.startswith("/process/"):
             drive = self.path.rsplit("/", 1)[-1]
             rc, out = process_drive(drive)
+            self._send(200 if rc == 0 else 500, {"ok": rc == 0, "output": out[-800:]})
+        elif self.path.startswith("/convert/"):
+            drive = self.path.rsplit("/", 1)[-1]
+            rc, out = convert_trip(drive)
+            self._send(200 if rc == 0 else 500, {"ok": rc == 0, "output": out[-800:]})
+        elif self.path == "/aggregate":
+            rc, out = aggregate()
             self._send(200 if rc == 0 else 500, {"ok": rc == 0, "output": out[-800:]})
         else:
             self._send(404, {"error": "not found"})

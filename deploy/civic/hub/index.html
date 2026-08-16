@@ -101,6 +101,8 @@ const svc = [
    desc:'Live map, speed, satellites & 433 feed from the working GPS — g-force/CAN join once the sensors are wired.'},
   {id:'drives', label:'Log · recorded', title:'Drives', url:'/drives.html', live:true,
    desc:'Every recorded drive — GPS track on a map, distance, speed, fix quality, and RF/TPMS counts.'},
+  {id:'agg', label:'Career · dataset', title:'Aggregate', url:'/aggregate/aggregate.html', live:true,
+   desc:'Every drive combined — total distance, all tracks on one map, the TPMS census. The public dataset.'},
 ];
 const grid = document.getElementById('grid');
 svc.forEach(s=>{
