@@ -1,0 +1,11 @@
+{
+  "_comment": "Copy to config.json (git-ignored) and fill in. config.json holds your home location — never commit it.",
+  "home":              { "lat": 0.0, "lon": 0.0 },
+  "geofence_radius_m": 600,
+  "grid_deg":          0.003,
+  "k_min":             3,
+  "delay_days":        3,
+  "allowlist":         "all",
+  "drives_dir":        "/home/amans/civic/data/drives",
+  "out_dir":           "/home/amans/daq-site/car-daq/data"
+}

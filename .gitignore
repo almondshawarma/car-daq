@@ -38,4 +38,5 @@ helios_manim.py
 *.env
 config_local.py
 calibration_local.py
+publish/config.json        # holds home location — NEVER commit (use config.example.json)
 # Add instrument IPs, passwords, calibration constants here
