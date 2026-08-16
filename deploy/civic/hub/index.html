@@ -70,16 +70,18 @@ const H = () => `${location.protocol}//${location.hostname}`;
 const svc = [
   {id:'sdr',  label:'SDR · Explore', title:'OpenWebRX', port:8073, live:true,
    desc:'Browser SDR — waterfall + tune & listen across FM, airband, and more. Multi-user.'},
-  {id:'adsb', label:'Aircraft · mode', title:'ADS-B', port:8080, live:false,
-   desc:'Planes overhead on a live map (dump1090). Switch-to mode — needs the dongle.'},
-  {id:'ism',  label:'433 MHz · mode', title:'TPMS / ISM', port:null, live:false,
-   desc:'Decode tire-pressure sensors, weather stations, ISM devices (rtl_433). Switch-to mode.'},
+  {id:'adsb', label:'Aircraft · mode', title:'ADS-B', port:8080, live:true,
+   desc:'Planes overhead on a live map (dump1090). Run <code>civic-mode adsb</code> — offline until you switch the dongle.'},
+  {id:'trip', label:'Playback · Obelisk', title:'Trip Viewer', url:'http://SERVER_TAILSCALE_IP:8096', live:true,
+   desc:'Replay a past drive — GPS track, g-force telemetry, and dashcam, time-synced. Hosted on the Obelisk.'},
+  {id:'ism',  label:'433 MHz · CLI', title:'TPMS / ISM', port:null, live:false,
+   desc:'Tire-pressure sensors, weather stations, ISM devices (rtl_433). Run <code>civic-mode ism</code>.'},
   {id:'gps',  label:'Position · telemetry', title:'GPS & Sensors', port:null, live:false,
    desc:'Live map + g-force/telemetry once the IMU/CAN sensors are wired.'},
 ];
 const grid = document.getElementById('grid');
 svc.forEach(s=>{
-  const href = s.live && s.port ? `${H()}:${s.port}` : null;
+  const href = s.url || (s.live && s.port ? `${H()}:${s.port}` : null);
   const el = document.createElement(href?'a':'div');
   el.className = 'tile ' + (s.live?'live':'soon');
   if(href) el.href = href;
@@ -89,16 +91,18 @@ svc.forEach(s=>{
            :`<span class="st"><span class="dot"></span>soon</span>`)+`</div>`+
     `<div class="t-title">${s.title}</div><div class="t-desc">${s.desc}</div>`+
     `<div class="t-foot"><span>${s.live?'open &rarr;':'not yet'}</span>`+
-    `<span class="port">${s.port?':'+s.port:''}</span></div>`;
+    `<span class="port">${s.url?'obelisk &nearr;':(s.port?':'+s.port:'')}</span></div>`;
   grid.appendChild(el);
 });
 // reachability ping (opaque resolve = up)
 async function ping(s){
-  if(!s.live||!s.port) return;
+  if(!s.live) return;
+  const target = s.url || (s.port ? `${H()}:${s.port}` : null);
+  if(!target) return;
   const el=document.getElementById('st-'+s.id); if(!el) return;
   try{
     const c=new AbortController(); const t=setTimeout(()=>c.abort(),4000);
-    await fetch(`${H()}:${s.port}`,{mode:'no-cors',signal:c.signal}); clearTimeout(t);
+    await fetch(target,{mode:'no-cors',signal:c.signal}); clearTimeout(t);
     el.className='st on'; el.innerHTML='<span class="dot"></span>online';
   }catch(e){ el.className='st off'; el.innerHTML='<span class="dot"></span>offline'; }
 }

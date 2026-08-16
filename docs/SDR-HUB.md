@@ -52,7 +52,14 @@ unchanged" rule as the rest of Helios.
 **Deploy / update:**
 ```bash
 scp -r deploy/civic amans@civic:~/ && ssh amans@civic 'cd ~/civic && docker compose up -d'
-# OpenWebRX first run: ssh amans@civic 'sudo docker exec -it openwebrx openwebrx admin adduser admin'
+# OpenWebRX first run (no default login — you create it): ssh amans@civic 'sudo docker exec -it openwebrx openwebrx admin adduser admin'
+```
+
+**Switch the dongle between apps** (mutually exclusive — `civic-mode.sh`, symlinked to `/usr/local/bin/civic-mode`):
+```bash
+ssh amans@civic 'civic-mode sdr'    # OpenWebRX  -> :8073   (interactive explore)
+ssh amans@civic 'civic-mode adsb'   # ADS-B map  -> :8080   (needs sky view for planes)
+ssh amans@civic 'civic-mode ism'    # rtl_433 433.92 MHz sniff (foreground; Ctrl-C to stop)
 ```
 
 ## Access model — two planes (private vs. guests)
