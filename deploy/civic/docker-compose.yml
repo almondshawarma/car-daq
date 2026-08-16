@@ -25,7 +25,9 @@ services:
     restart: unless-stopped
     ports: ["80:80"]
     volumes:
-      - ./hub:/usr/share/nginx/html:ro
+      # hub mount is rw so Docker can create the nested /drives mountpoint (drive data stays :ro)
+      - ./hub:/usr/share/nginx/html
+      - ./data/drives:/usr/share/nginx/html/drives:ro   # processed drive maps at /drives/<id>/drive.html
 
   # --- SDR: browser receiver (waterfall + tune/listen), multi-user -------------
   openwebrx:

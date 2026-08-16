@@ -99,6 +99,8 @@ const svc = [
    desc:'Tire-pressure sensors, weather stations, ISM devices (rtl_433). Run <code>civic-mode ism</code>.'},
   {id:'gps',  label:'Position · telemetry', title:'GPS & Sensors', url:'/gps.html', live:true,
    desc:'Live map, speed, satellites & 433 feed from the working GPS — g-force/CAN join once the sensors are wired.'},
+  {id:'drives', label:'Log · recorded', title:'Drives', url:'/drives.html', live:true,
+   desc:'Every recorded drive — GPS track on a map, distance, speed, fix quality, and RF/TPMS counts.'},
 ];
 const grid = document.getElementById('grid');
 svc.forEach(s=>{

@@ -36,6 +36,14 @@ The Pi has **one WiFi radio** → it is a client **or** an AP, not both. Set Net
 - **The real gate — power.** Ignition-off cuts the Pi mid-transfer. Fix with a **UPS / super-capacitor HAT**: on power loss, stay up ~1–2 min → finish sync → clean shutdown (also protects the SD from corruption). This is the piece that makes unattended offload trustworthy.
 - **Camera:** prefer a **Pi-owned camera** (CSI/USB) — no SD to shuffle, footage is already local for sync + CV. Keep the VIOFO as an independent backup; if you want its clips auto-pulled, wire it to the Pi over USB (mass-storage) + a udev-triggered rsync. Swapping the dashcam's SD into a reader every drive is *not* the move.
 
+**Two viewers, one pipeline.** The Pi's **drives browser** (`/drives.html`) is the *immediate edge view* — a
+lightweight map + summary available in the car right after a drive, no video. The Obelisk's existing
+**Trip Viewer** (`car-web`, :8096) is the *archival rich playback* — video-synced GPS + telemetry from
+`/mnt/data/helios/car/trips/<id>/`. They're two ends of one flow, connected by the offload: a **converter
+at sync time** maps a civic drive (`track.jsonl` + `decodes.jsonl` + video) into the Trip Viewer's trip
+format. So keep the Pi viewer lightweight (don't rebuild video sync there); the Trip Viewer is where a
+synced drive becomes a full playback. *(Converter = a near-term offload task.)*
+
 ## 3. Data model — what to record, and where ("right data, right store")
 
 | Stream | Rate | Store | Why |
@@ -71,7 +79,9 @@ The Pi has **one WiFi radio** → it is a client **or** an AP, not both. Set Net
    `decodes.jsonl` (RF decodes joined to position) under `~/civic/data/drives/<id>/`; one drive per
    power-on. Live status via `civic-control` `/rec` + a REC badge on the GPS dashboard. *Everything below
    draws from it.* Next: the per-drive processor (step 2).
-2. **Per-drive processor** — raw drive → artifacts (GeoJSON, map PNGs, source estimates, summaries).
+2. **Per-drive processor** ✅ — `process_drive.py` turns a drive into `summary.json` + `track.geojson` +
+   a self-contained `drive.html` map; browse at `/drives.html`, open a drive at `/drives/<id>/drive.html`
+   (via control `/drives` + `POST /process`). *Edge quick-look — complementary to the Obelisk Trip Viewer.*
 3. **Aggregate store** — the career dataset: RF-source catalog, road-quality map, TPMS census, radiation map.
 4. **Publish app** — render aggregates (reuse the Leaflet/uPlot viewer) + **downloadable open data**.
 5. **Go public safely** — **Cloudflare Tunnel** on the Obelisk → the subdomain (no port-forwarding; rest of Helios stays private). **Privacy-scrub first:** geofence out home, fuzz coordinates, publish on delay, keep it aggregate.
@@ -85,3 +95,18 @@ The Pi has **one WiFi radio** → it is a client **or** an AP, not both. Set Net
 - **Geiger counter (SBM-20 tube)** — the signature radiation-mapping sensor.
 - **~137 MHz antenna** (QFH or V-dipole) — for NOAA/Meteor satellite images.
 - Later: high-endurance µSD or NVMe HAT (continuous-write durability), Pi Camera 3.
+
+## 8. Interim physical install — 2023 Civic Sport Hatchback (11th gen)
+
+Principle: **one removable tray, zero drilling, zero splicing** — everything Velcro / 3M Dual-Lock, liftable in 30 s. Commit to permanent (enclosure, hardwire) only at Rung 5, once the layout stops changing.
+
+| Item | Where | Notes |
+|---|---|---|
+| **Power** | front console **12 V socket** | ignition-switched on 11th gen → auto on/off with the car; Anker → USB-C to Pi |
+| **OBD-II tap** | under dash, driver's left (near hood release) | plug-in **pigtail**, never splice; route along lower-dash trim |
+| **GPS puck** | dash at the windshield base | reads through glass; Velcro (mag base won't grab plastic) |
+| **SDR antenna** | roof mag-mount → coax through the **rear hatch rubber seal** | no drilling; RTL-SDR on a short USB extension by the cable entry, **away from the Pi** (lower noise floor) |
+| **Pi + breadboard** | Dual-Lock'd to a rigid tray (plywood/plastic) in the passenger footwell | rigid = clean IMU g-data; liftable = no commitment |
+| **USB** | Pi 5's 4 ports suffice for now | prefer **USB extension cables** to *place* GPS/SDR well; add a **powered** hub only when a 3rd/4th device (WiFi dongle, camera) arrives |
+
+⚠️ **Texas heat:** never seal the Pi + Active Cooler in an airtight glovebox in the sun — keep airflow; vent the permanent enclosure.

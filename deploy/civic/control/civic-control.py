@@ -23,6 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 PORT      = 8099
 CIVIC_DIR = "/home/amans/civic"
 DRIVES    = "/home/amans/civic/data/drives"
+PROCESSOR = "/home/amans/civic/processor/process_drive.py"
 COMPOSE   = ["docker", "compose", "-f", f"{CIVIC_DIR}/docker-compose.yml",
              "--project-directory", CIVIC_DIR]
 RTL_ISM   = "civic-rtl433"     # hopping 315 + 433.92
@@ -141,6 +142,36 @@ def rec_status():
             "track_points": cnt("track.jsonl"), "decodes": cnt("decodes.jsonl")}
 
 
+def list_drives():
+    try:
+        ds = sorted((d for d in os.listdir(DRIVES) if os.path.isdir(os.path.join(DRIVES, d))),
+                    reverse=True)
+    except OSError:
+        return {"drives": []}
+    out = []
+    for did in ds[:50]:
+        dd = os.path.join(DRIVES, did)
+        item = {"drive_id": did, "processed": os.path.exists(os.path.join(dd, "summary.json"))}
+        if item["processed"]:
+            try:
+                with open(os.path.join(dd, "summary.json")) as f:
+                    item["summary"] = json.load(f)
+            except (OSError, ValueError):
+                pass
+        else:
+            try:
+                with open(os.path.join(dd, "track.jsonl")) as f:
+                    item["track_points"] = sum(1 for _ in f)
+            except OSError:
+                item["track_points"] = 0
+        out.append(item)
+    return {"drives": out}
+
+
+def process_drive(drive_id):
+    return sh(["python3", PROCESSOR, drive_id], 120)
+
+
 def ism_decodes(n=80):
     cont = rtl_container()
     if not cont:
@@ -180,6 +211,8 @@ class H(BaseHTTPRequestHandler):
             self._send(200, ism_decodes())
         elif self.path == "/rec":
             self._send(200, rec_status())
+        elif self.path == "/drives":
+            self._send(200, list_drives())
         else:
             self._send(404, {"error": "not found"})
 
@@ -191,6 +224,10 @@ class H(BaseHTTPRequestHandler):
             rc, out = set_mode(mode)
             self._send(200 if rc == 0 else 500,
                        {"ok": rc == 0, "mode": current_mode(), "output": out[-800:]})
+        elif self.path.startswith("/process/"):
+            drive = self.path.rsplit("/", 1)[-1]
+            rc, out = process_drive(drive)
+            self._send(200 if rc == 0 else 500, {"ok": rc == 0, "output": out[-800:]})
         else:
             self._send(404, {"error": "not found"})
 
