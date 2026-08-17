@@ -22,7 +22,7 @@ higher-grade equivalents later — the software path is the same.
 | Compute | **Raspberry Pi 5 (4 GB)** + Active Cooler | — | same |
 | Boot media | USB SSD/stick *(bench)* | USB | high-endurance µSD or NVMe HAT for the car |
 | GPS | **VK-162** (u-blox 7) | USB | u-blox NEO-M9N + PPS (I²C) |
-| IMU | **GY-521** (MPU-6050) | I²C `0x68` | ISM330DHCX / BNO085 |
+| IMU | **GY-BNO08X** (BNO08x, on-chip fusion) | I²C `0x4B` | same class (BNO085/086) |
 | Baro/env | **GY-BME280** | I²C `0x76` | BME280/BME680 |
 | CAN | **MCP2515** + transceiver | SPI | MCP2518FD (CAN-FD HAT) |
 
@@ -140,7 +140,10 @@ parts (physical header pins; pin 1 = corner nearest the USB-C/µSD end):
 **MCP2515 → OBD-II (the CAN tap, via a plug-in OBD pigtail — never splice the car):** CAN-H→pin 6,
 CAN-L→pin 14, GND→pin 4.
 
-**I²C sensors (GY-521 + GY-BME280 share one bus):** VCC→3.3 V, GND→GND, SDA→GPIO2 (3), SCL→GPIO3 (5).
+**I²C sensors (GY-BNO08X + GY-BME280 share one bus):** VCC→3.3 V, GND→GND, SDA→GPIO2 (3), SCL→GPIO3 (5).
+The BNO08x needs the bus slowed for its clock stretching — `dtparam=i2c_arm_baudrate=50000` in `config.txt`
+— plus the `adafruit-circuitpython-bno08x` + `adafruit-blinka` libs. For a moving car, also wire
+**INT→GPIO4 (pin 7)** and **RST→GPIO17 (pin 11)** (optional — the driver polls fine without them).
 
 **GPS (VK-162):** USB — no wiring.
 
@@ -229,7 +232,7 @@ Fixes, best first:
 | File | Rate | Contents |
 |---|---|---|
 | `track.jsonl` | 1 Hz | gpsd fix — lat/lon/speed/alt/heading/sats/hdop |
-| `imu.jsonl` | 50 Hz | MPU6050 accel (g, ±4 g) + gyro (°/s, ±500) + `amag` — **raw board axes** |
+| `imu.jsonl` | 50 Hz | BNO08x fused **quaternion** + **linear accel** (g, gravity removed) + raw accel (g) + gyro (°/s) + `amag` — board frame |
 | `env.jsonl` | 1 Hz | BME280 temperature °C / pressure hPa / humidity % |
 | `decodes.jsonl` | — | rtl_433 RF decodes, geotagged |
 
@@ -274,6 +277,7 @@ an uplink switch**.
 | `mcp251x … didn't enter conf mode … Probe failed err=110` at boot | **Loose SPI wire** (MISO/MOSI/SCK/CS) or wrong crystal `oscillator=`. Reseat + reboot. |
 | I²C sensor absent from `i2cdetect`, its power LED dark | **No VCC/GND** to that module (the bus is fine if another device shows). Reseat power; measure 3.3 V *across the module's own VCC↔GND* pins. (Our BME280 was a loose seat, not a dead part — reseating brought it back at `0x76`.) |
 | MPU6050 present at `0x68` but logs only zeros (`imu_temp_c` stuck at 36.5) | **Counterfeit MPU6050** — ACKs *reads* (WHO_AM_I=0x68) but **ignores register writes**, so it stays asleep and never samples. Confirm: write a register, read it back — if it doesn't change, the chip's fake. Replace the GY-521. (`sensors_i2c.py` now verifies the wake write and skips the IMU with a clear log line rather than banking zeros.) |
+| BNO08x init hangs / "Unprocessable Batch bytes" / read timeouts | Pi hardware I²C **clock-stretching** vs the BNO08x. Slow the bus (`dtparam=i2c_arm_baudrate=50000`, lower if still flaky) and wire `INT`/`RST`. It detects at `0x4B`; single-byte reads return `0x14` (an SHTP length header) when it's alive. |
 | `i2cdetect` / `candump` "command not found" over SSH | They live in `/usr/sbin`, absent from the non-interactive PATH. Use the full path, or the `civic` / `sensor-check.sh` wrappers. |
 | Pi joins a saved Wi-Fi profile but never the intended one | SSID mismatch (iOS **curly apostrophe**) or the **PSK wasn't stored**. Copy the SSID bytes from a scan; set the psk with `nmcli con mod … wifi-sec.psk`. |
 
@@ -290,5 +294,5 @@ an uplink switch**.
 - [x] **BME280 → recorder** — temp/pressure/humidity logging live (`env.jsonl`) + on the hub tiles
 - [~] **CAN** — wiring/overlay/crystal all proven; HW-184 blocked by its 5 V transceiver → **waiting on the
   MCP2518FD isolated HAT** (drop-in, ~10 min: swap the overlay, reboot, `civic can`)
-- [~] **IMU → recorder** — driver + 50 Hz logging + hub tiles all built and deployed; the GY-521 is a
-  **counterfeit MPU6050** (ACKs reads, ignores writes) → IMU disabled until the module is replaced
+- [x] **IMU → recorder** — **BNO08x** (replaced the counterfeit GY-521): on-chip fusion, logging
+  quaternion + linear accel + raw accel + gyro at 50 Hz (`imu.jsonl`), live on the hub tiles
