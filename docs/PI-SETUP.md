@@ -151,10 +151,48 @@ ssh amans@civic 'bash pi-bootstrap.sh can 8000000'
 # reboot, then:  sudo ip link set can0 up type can bitrate 500000 listen-only on && candump can0
 ```
 
-> Two MCP2515 gotchas: **check the crystal** (silver can marked `8.000` vs `16.000` — sets `oscillator=`),
-> and **the on-board 120 Ω termination** should be **off** for sniffing (the car bus is already
-> terminated). Power at **3.3 V** to keep MISO/INT safe for the Pi's GPIO; go 5 V + a level-shifter only
-> if CAN proves flaky.
+> **Three MCP2515 gotchas we actually hit:**
+> 1. **Crystal** — silver can marked `8.000` vs `16.000`; sets `oscillator=`. Ours is 8 MHz.
+> 2. **120 Ω termination off** for sniffing — the car bus is already terminated at the ECUs (~60 Ω); a
+>    third terminator drops it to ~40 Ω and disturbs *every* node. Verify: unpowered, the CAN-H/L screw
+>    terminals read **open** with the jumper off, ~120 Ω with it on.
+> 3. **Transceiver voltage** — the one that actually bit us; see the HW-184 catch below.
+
+### CAN bring-up — prove it at the desk first, then the car
+
+**Enable + verify at the desk (no car needed):**
+
+```bash
+bash pi-bootstrap.sh can 8000000        # writes dtoverlay=mcp2515-can0,oscillator=8000000,interrupt=25
+sudo reboot
+sudo dmesg | grep mcp251x               # want: "MCP2515 successfully initialized"
+ip -br link show can0                    # interface exists (DOWN until brought up)
+sudo ip link set can0 up type can bitrate 500000 listen-only on   # goes UP even with no bus
+```
+
+The driver **probes the controller over SPI at boot**, so a clean init proves your SPI wiring + crystal
+*without* the car. If it logs `didn't enter conf mode after reset` / `Probe failed, err=110`, it's almost
+always a **loose SPI wire** (MISO/MOSI/SCK/CS) or the wrong crystal `oscillator=` — reseat and reboot.
+(A reseat is exactly what fixed ours.)
+
+**In the car:** plug the OBD pigtail, **engine running** (a sleeping bus is silent), then `candump can0` —
+expect a flood of frames. Silent *with errors* → CAN-H/L wiring/bitrate. Silent with **0 errors** → read on.
+
+### ⚠️ The HW-184 catch — a 5 V transceiver starved at 3.3 V
+
+The cheap blue **HW-184** MCP2515 module pairs the controller with a **TJA1050 transceiver, which needs
+5 V** (spec 4.75–5.25 V). Powered at 3.3 V — which we *must* do, to keep MISO/INT safe for the Pi's
+GPIO — the **controller inits fine but the transceiver can't read the bus**. Symptom: `can0` UP, engine
+running, **0 RX and 0 errors at every bitrate**. That silent-*and*-errorless signature points at the
+transceiver, not wiring or bitrate. (The desk test passes because it only exercises the controller over
+SPI, which is happy at 3.3 V.)
+
+Fixes, best first:
+- **MCP2518FD isolated HAT** (the v1 pick) — 3.3 V native **and** galvanically isolated (also shields the
+  Pi from the ground/undervoltage gremlins). No mod. **This is the path we took.**
+- **HW-184 supply-split mod** — cut the TJA1050 `VCC` trace, feed **pin 3 with 5 V**, keep the MCP2515 at
+  3.3 V. Needs fine SMD tools; optional series resistor (~1–2.2 kΩ) on RXD keeps the MCP2515 in-spec.
+- **Swap the TJA1050 → SN65HVD230** (pin-compatible, 3.3 V native) — then run the whole board at 3.3 V.
 
 ## Operations
 
@@ -168,6 +206,43 @@ ssh amans@civic 'bash pi-bootstrap.sh can 8000000'
 - **Car power (future):** ignition-off is an unclean shutdown every drive. Plan an ACC-sense +
   UPS/supercap graceful-shutdown (BUILD-GUIDE Rung 2–3) before a permanent install.
 
+### Everyday tooling (on the Pi)
+
+- **`civic` CLI** (`/usr/local/bin/civic`, from `deploy/civic/civic-cli.sh`) — the common chores in one
+  place: `civic` (status: services/can0/uplink/GPS), `civic up` / `civic restart` (**fixes the post-boot
+  lag before the hub page loads** — Docker takes a bit to start the container after SSH is already up),
+  `hub`, `control`, `logs`, `net`, `gps`, `sensors`, `can`, `reboot`.
+- **`sensor-check.sh`** (`~/sensor-check.sh`, or `civic sensors`) — one-shot health read: USB (SDR/GPS),
+  I²C (IMU/BME with an interpreted `i2cdetect`), GPS fix, `can0`, buses.
+- **Hub vitals panel** (`/stats` on `:8099`, shown on the homepage) — live temp, load, mem, disk, uptime,
+  the **real uplink** (USB / Wi-Fi / wired) + IP, internet ping, and **undervoltage/throttle flags** for
+  at-a-glance troubleshooting.
+- **PATH gotcha:** `i2cdetect`, `candump`, `ip` live in `/usr/sbin`, which is **not** on a non-interactive
+  SSH PATH — `ssh civic 'i2cdetect …'` fails with "command not found". Use the full path, an interactive
+  shell, or the `civic` / `sensor-check.sh` wrappers (which set PATH).
+
+## Connectivity — internet in the car
+
+`civic` stays reachable over Tailscale (stable `100.x`) on whatever uplink is present; NetworkManager
+auto-picks by priority, and because Tailscale rides on top, the address **and an open SSH session survive
+an uplink switch**.
+
+- **iPhone USB tether — preferred, most reliable.** A **data** USB-C→USB-A cable makes the iPhone appear as
+  `eth1` (Apple `172.20.10.x`); as a wired link it wins the default route (metric 100 < Wi-Fi 600).
+  One-time setup: `sudo apt install -y usbmuxd libimobiledevice-utils libimobiledevice-1.0-6`, plug in with
+  the **phone unlocked**, tap **Trust**. The pairing persists in `/var/lib/lockdown/`, so it auto-connects
+  after that — no sleep, no range issues, and it charges the phone. (Needs the `ipheth` kernel driver,
+  which is in-tree.)
+- **iPhone Wi-Fi hotspot — no-cable fallback.** Saved as NM connection `phone-hotspot`, priority 1. Two
+  gotchas we hit: the iOS SSID uses a **curly apostrophe** (`’` U+2019) — copy the exact bytes from a scan
+  (`nmcli -t -f SSID dev wifi | grep -F iPhone`), don't type it; and the PSK must actually be stored
+  (`sudo nmcli con mod phone-hotspot wifi-sec.psk "…"`). The iPhone hotspot **auto-sleeps** when nothing is
+  connected, so it has to be broadcasting when the Pi reaches for it.
+- **Home Wi-Fi** — priority 10, preferred at the desk.
+
+> Verify a failover safely without locking yourself out: switch to the target, test, and **always revert**
+> — run it detached with a watchdog that forces the known-good connection back after N seconds.
+
 ## Troubleshooting (issues actually hit during this bring-up)
 
 | Symptom | Cause → Fix |
@@ -178,8 +253,13 @@ ssh amans@civic 'bash pi-bootstrap.sh can 8000000'
 | SSH: *"HOST IDENTIFICATION HAS CHANGED"* | Host key regenerated by a reflash → `ssh-keygen -R <host>` (name and IP). |
 | `civic.local` won't resolve | git-bash has no mDNS → use the IP, or PowerShell/cmd, or (best) the Tailscale name. |
 | `apt` *"Could not get lock … held by process"* | A previous `apt`/unattended-upgrade is still running (a timed-out remote command keeps going). Wait for it to finish, then retry. |
+| CAN board present, `candump` **silent, 0 RX / 0 errors**, engine running | **5 V transceiver (TJA1050) starved at 3.3 V** can't read the bus (HW-184). Move to the MCP2518FD HAT, or do the supply-split mod. See the HW-184 catch above. |
+| `mcp251x … didn't enter conf mode … Probe failed err=110` at boot | **Loose SPI wire** (MISO/MOSI/SCK/CS) or wrong crystal `oscillator=`. Reseat + reboot. |
+| I²C sensor absent from `i2cdetect`, its power LED dark | **No VCC/GND** to that module (the bus is fine if another device shows). Reseat power; measure 3.3 V *across the module's own VCC↔GND* pins. (Our BME280 was a loose seat, not a dead part — reseating brought it back at `0x76`.) |
+| `i2cdetect` / `candump` "command not found" over SSH | They live in `/usr/sbin`, absent from the non-interactive PATH. Use the full path, or the `civic` / `sensor-check.sh` wrappers. |
+| Pi joins a saved Wi-Fi profile but never the intended one | SSID mismatch (iOS **curly apostrophe**) or the **PSK wasn't stored**. Copy the SSID bytes from a scan; set the psk with `nmcli con mod … wifi-sec.psk`. |
 
-## Status (as of first bring-up)
+## Status (as of CAN bring-up attempt)
 
 - [x] Pi 5 / OS / boot-from-USB — healthy, cool
 - [x] Passwordless SSH key access
@@ -187,4 +267,9 @@ ssh amans@civic 'bash pi-bootstrap.sh can 8000000'
 - [x] I²C + SPI enabled
 - [x] Tailscale — `civic` on the tailnet (stable address)
 - [x] **RTL-SDR + OpenWebRX** — dongle freed from DVB driver, `:8073` live (see [`SDR-HUB.md`](SDR-HUB.md))
-- [ ] MCP2515 / GY-521 / GY-BME280 — waiting on F-M jumpers, then wire + verify
+- [x] **GY-521 (MPU-6050 `0x68`) + GY-BME280 (`0x76`)** — on the I²C bus, verified
+- [x] **Connectivity** — iPhone USB tether (preferred) + Wi-Fi hotspot fallback + home Wi-Fi, priority-ordered
+- [x] **Ops tooling** — `civic` CLI, `sensor-check.sh`, hub vitals panel
+- [~] **CAN** — wiring/overlay/crystal all proven; HW-184 blocked by its 5 V transceiver → **waiting on the
+  MCP2518FD isolated HAT** (drop-in, ~10 min: swap the overlay, reboot, `civic can`)
+- [ ] **IMU + BME → recorder** integration (software; next) — light up the g-force + environment tiles
