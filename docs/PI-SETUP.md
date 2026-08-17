@@ -221,6 +221,23 @@ Fixes, best first:
   SSH PATH — `ssh civic 'i2cdetect …'` fails with "command not found". Use the full path, an interactive
   shell, or the `civic` / `sensor-check.sh` wrappers (which set PATH).
 
+### Onboard sensor logging (civic-recorder)
+
+`civic-recorder` (systemd, root) banks one folder per drive under `data/drives/<id>/` — a
+"drive" is one service start (≈ one power-on with the car):
+
+| File | Rate | Contents |
+|---|---|---|
+| `track.jsonl` | 1 Hz | gpsd fix — lat/lon/speed/alt/heading/sats/hdop |
+| `imu.jsonl` | 50 Hz | MPU6050 accel (g, ±4 g) + gyro (°/s, ±500) + `amag` — **raw board axes** |
+| `env.jsonl` | 1 Hz | BME280 temperature °C / pressure hPa / humidity % |
+| `decodes.jsonl` | — | rtl_433 RF decodes, geotagged |
+
+Latest values (`data/live.json`, written atomically) feed the hub via `GET :8099/imu`. Each
+sensor starts **only if it inits cleanly**, so GPS keeps banking even if the IMU/BME are absent.
+Axes are logged **raw** — the mount-rotation-to-vehicle-frame is solved in post from real drive
+data. I²C drivers live in `deploy/civic/recorder/sensors_i2c.py` (stdlib + `python3-smbus`).
+
 ## Connectivity — internet in the car
 
 `civic` stays reachable over Tailscale (stable `100.x`) on whatever uplink is present; NetworkManager
@@ -256,6 +273,7 @@ an uplink switch**.
 | CAN board present, `candump` **silent, 0 RX / 0 errors**, engine running | **5 V transceiver (TJA1050) starved at 3.3 V** can't read the bus (HW-184). Move to the MCP2518FD HAT, or do the supply-split mod. See the HW-184 catch above. |
 | `mcp251x … didn't enter conf mode … Probe failed err=110` at boot | **Loose SPI wire** (MISO/MOSI/SCK/CS) or wrong crystal `oscillator=`. Reseat + reboot. |
 | I²C sensor absent from `i2cdetect`, its power LED dark | **No VCC/GND** to that module (the bus is fine if another device shows). Reseat power; measure 3.3 V *across the module's own VCC↔GND* pins. (Our BME280 was a loose seat, not a dead part — reseating brought it back at `0x76`.) |
+| MPU6050 present at `0x68` but logs only zeros (`imu_temp_c` stuck at 36.5) | **Counterfeit MPU6050** — ACKs *reads* (WHO_AM_I=0x68) but **ignores register writes**, so it stays asleep and never samples. Confirm: write a register, read it back — if it doesn't change, the chip's fake. Replace the GY-521. (`sensors_i2c.py` now verifies the wake write and skips the IMU with a clear log line rather than banking zeros.) |
 | `i2cdetect` / `candump` "command not found" over SSH | They live in `/usr/sbin`, absent from the non-interactive PATH. Use the full path, or the `civic` / `sensor-check.sh` wrappers. |
 | Pi joins a saved Wi-Fi profile but never the intended one | SSID mismatch (iOS **curly apostrophe**) or the **PSK wasn't stored**. Copy the SSID bytes from a scan; set the psk with `nmcli con mod … wifi-sec.psk`. |
 
@@ -267,9 +285,10 @@ an uplink switch**.
 - [x] I²C + SPI enabled
 - [x] Tailscale — `civic` on the tailnet (stable address)
 - [x] **RTL-SDR + OpenWebRX** — dongle freed from DVB driver, `:8073` live (see [`SDR-HUB.md`](SDR-HUB.md))
-- [x] **GY-521 (MPU-6050 `0x68`) + GY-BME280 (`0x76`)** — on the I²C bus, verified
 - [x] **Connectivity** — iPhone USB tether (preferred) + Wi-Fi hotspot fallback + home Wi-Fi, priority-ordered
 - [x] **Ops tooling** — `civic` CLI, `sensor-check.sh`, hub vitals panel
+- [x] **BME280 → recorder** — temp/pressure/humidity logging live (`env.jsonl`) + on the hub tiles
 - [~] **CAN** — wiring/overlay/crystal all proven; HW-184 blocked by its 5 V transceiver → **waiting on the
   MCP2518FD isolated HAT** (drop-in, ~10 min: swap the overlay, reboot, `civic can`)
-- [ ] **IMU + BME → recorder** integration (software; next) — light up the g-force + environment tiles
+- [~] **IMU → recorder** — driver + 50 Hz logging + hub tiles all built and deployed; the GY-521 is a
+  **counterfeit MPU6050** (ACKs reads, ignores writes) → IMU disabled until the module is replaced
