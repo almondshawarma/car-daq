@@ -53,6 +53,23 @@ h1{font-size:1.6rem;font-weight:600}.back{font-family:var(--mono);font-size:11px
   <div class="stat"><div class="k">HDOP</div><div class="v" id="hdop">--</div></div>
 </div>
 
+<div class="sec">Motion · IMU <span id="imustate" style="color:var(--muted)">— raw board axes</span></div>
+<div class="stats">
+  <div class="stat"><div class="k">|a| total</div><div class="v" id="amag">--</div></div>
+  <div class="stat"><div class="k">accel X</div><div class="v" id="ax">--</div></div>
+  <div class="stat"><div class="k">accel Y</div><div class="v" id="ay">--</div></div>
+  <div class="stat"><div class="k">accel Z</div><div class="v" id="az">--</div></div>
+  <div class="stat"><div class="k">gyro |ω|</div><div class="v" id="gmag">--</div></div>
+  <div class="stat"><div class="k">IMU temp</div><div class="v" id="imutemp">--</div></div>
+</div>
+
+<div class="sec">Environment · BME280</div>
+<div class="stats">
+  <div class="stat"><div class="k">Temperature</div><div class="v" id="etemp">--</div></div>
+  <div class="stat"><div class="k">Pressure</div><div class="v" id="epress">--</div></div>
+  <div class="stat"><div class="k">Humidity</div><div class="v" id="ehum">--</div></div>
+</div>
+
 <div id="map"></div>
 
 <div class="sec">TPMS / 433 feed <span id="ismstate" style="color:var(--muted)">— switch to a 315/433 mode on the hub</span></div>
@@ -106,6 +123,27 @@ async function pollIsm(){
     }
   }catch(e){}
 }
+async function pollImu(){
+  try{
+    const r=await fetch(`${API}/imu`,{cache:'no-store'}); const j=await r.json();
+    const im=j.imu, en=j.env;
+    $('imustate').textContent = (j.fresh&&im)?'— live · raw board axes':'— no IMU data';
+    if(im){
+      $('amag').textContent   = im.amag!=null?im.amag.toFixed(2)+' g':'--';
+      $('ax').textContent      = im.ax!=null?im.ax.toFixed(2)+' g':'--';
+      $('ay').textContent      = im.ay!=null?im.ay.toFixed(2)+' g':'--';
+      $('az').textContent      = im.az!=null?im.az.toFixed(2)+' g':'--';
+      const gm = (im.gx!=null)?Math.hypot(im.gx,im.gy,im.gz):null;
+      $('gmag').textContent    = gm!=null?gm.toFixed(0)+' °/s':'--';
+      $('imutemp').textContent = im.imu_temp_c!=null?im.imu_temp_c.toFixed(1)+' °C':'--';
+    }
+    if(en){
+      $('etemp').textContent   = en.temp_c!=null?en.temp_c.toFixed(1)+' °C':'--';
+      $('epress').textContent  = en.press_hpa!=null?en.press_hpa.toFixed(0)+' hPa':'--';
+      $('ehum').textContent    = en.hum_pct!=null?en.hum_pct.toFixed(0)+' %':'--';
+    }
+  }catch(e){}
+}
 async function pollRec(){
   try{
     const r=await fetch(`${API}/rec`,{cache:'no-store'}); const j=await r.json();
@@ -114,8 +152,9 @@ async function pollRec(){
     else { el.className='rec'; el.textContent=j.drives?`rec idle · ${j.drives} drives`:'rec idle'; }
   }catch(e){}
 }
-initMap(); pollGps(); pollIsm(); pollRec();
+initMap(); pollGps(); pollImu(); pollIsm(); pollRec();
 setInterval(pollGps, 1500);
+setInterval(pollImu, 500);
 setInterval(pollIsm, 3000);
 setInterval(pollRec, 4000);
 </script>

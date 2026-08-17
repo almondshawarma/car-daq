@@ -17,6 +17,7 @@ Endpoints (CORS-open):
   GET  /gps                        latest gpsd fix {mode, lat, lon, speed_kph, ...}
   GET  /ism                        {running, decodes:[...]}  recent rtl_433 lines (incl. rssi)
   GET  /stats                      host vitals {temp_c, load, mem, disk, uptime, net, online, ...}
+  GET  /imu                        latest IMU+env snapshot {fresh, imu:{ax..gz,amag}, env:{...}}
 """
 import json, os, re, shutil, subprocess, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -24,6 +25,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 PORT      = 8099
 CIVIC_DIR = "/home/amans/civic"
 DRIVES    = "/home/amans/civic/data/drives"
+LIVE      = "/home/amans/civic/data/live.json"   # IMU+env snapshot the recorder publishes
 PROCESSOR = "/home/amans/civic/processor/process_drive.py"
 CONVERTER = "/home/amans/civic/offload/civic_to_trip.py"
 AGGREGATOR = "/home/amans/civic/aggregate/aggregate.py"
@@ -273,6 +275,18 @@ def system_stats():
     return st
 
 
+def imu_live():
+    """Latest IMU + environment snapshot published by civic-recorder (LIVE file).
+    Fresh flag lets the hub distinguish live motion data from a stale/absent sensor."""
+    try:
+        with open(LIVE) as f:
+            snap = json.load(f)
+    except (OSError, ValueError):
+        return {"fresh": False, "imu": None, "env": None}
+    snap["fresh"] = os.path.exists(LIVE) and (time.time() - os.path.getmtime(LIVE) < 3)
+    return snap
+
+
 def ism_decodes(n=80):
     cont = rtl_container()
     if not cont:
@@ -310,6 +324,8 @@ class H(BaseHTTPRequestHandler):
             self._send(200, gps())
         elif self.path == "/ism":
             self._send(200, ism_decodes())
+        elif self.path == "/imu":
+            self._send(200, imu_live())
         elif self.path == "/rec":
             self._send(200, rec_status())
         elif self.path == "/stats":
