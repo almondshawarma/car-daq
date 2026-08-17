@@ -39,10 +39,11 @@ h1 .b{color:var(--amber)}
 .sys{position:relative;z-index:1;background:var(--bg2);border:1px solid var(--border);border-radius:3px;padding:1rem 1.1rem;margin-bottom:.5rem}
 .sys-h{font-family:var(--mono);font-size:10px;letter-spacing:.15em;text-transform:uppercase;color:var(--amber);opacity:.85;margin-bottom:.85rem;display:flex;justify-content:space-between;align-items:center}
 .sys-when{color:var(--teal)}
-.sys-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:.75rem .9rem}
+.sys-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:.8rem .9rem}
 .sc{display:flex;flex-direction:column;gap:.2rem;min-width:0}
+.sc.wide{grid-column:span 2}
 .sc-k{font-family:var(--mono);font-size:9px;letter-spacing:.11em;text-transform:uppercase;color:var(--muted)}
-.sc-v{font-family:var(--mono);font-size:15px;color:var(--white);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sc-v{font-family:var(--mono);font-size:14px;color:var(--white);line-height:1.35;white-space:normal;overflow-wrap:anywhere}
 .sc-v small{font-size:10px;color:var(--dim)}
 .sc-v.warn{color:var(--amber)} .sc-v.bad{color:var(--maroon)}
 .sys-warn{font-family:var(--mono);font-size:10.5px;color:var(--maroon);margin-top:.8rem;letter-spacing:.03em}
@@ -190,7 +191,7 @@ async function refreshStats(){
   const grid=document.getElementById('sys-grid'), when=document.getElementById('sys-when'), warn=document.getElementById('sys-warn');
   try{
     const r=await fetch(`${CTRL}/stats`,{cache:'no-store'}); const s=await r.json();
-    const cell=(k,v,cls='')=>`<div class="sc"><span class="sc-k">${k}</span><span class="sc-v ${cls}">${v}</span></div>`;
+    const cell=(k,v,cls='',wide=false)=>`<div class="sc${wide?' wide':''}"><span class="sc-k">${k}</span><span class="sc-v ${cls}">${v}</span></div>`;
     const t=s.temp_c, l=s.load1, cpus=s.cpus||4, net=s.net||{}, sig=net.signal;
     const loadCls = l==null?'':(l>cpus?'bad':l>cpus*0.7?'warn':'');
     const cells=[
@@ -199,10 +200,10 @@ async function refreshStats(){
       cell('Memory',   s.mem_pct==null?'—':`${s.mem_pct}<small>%</small>`, s.mem_pct>90?'bad':s.mem_pct>75?'warn':''),
       cell('Disk',     s.disk_pct==null?'—':`${s.disk_pct}<small>%</small>`, s.disk_pct>90?'bad':s.disk_pct>80?'warn':''),
       cell('Uptime',   fmtUp(s.uptime_s)),
-      cell('Network',  net.ssid?esc(net.ssid):'—', sig!=null&&sig<35?'warn':''),
       cell('Signal',   sig==null?'—':`${sig}<small>%</small>`, sig!=null&&sig<35?'warn':''),
-      cell('IP',       net.ip?esc(net.ip):'—'),
       cell('Internet', s.online?(s.ping_ms!=null?`${s.ping_ms}<small>ms</small>`:'up'):'offline', s.online?'':'bad'),
+      cell('Network',  net.ssid?esc(net.ssid):'—', sig!=null&&sig<35?'warn':'', true),
+      cell('IP',       net.ip?esc(net.ip):'—', '', true),
     ];
     grid.innerHTML=cells.join('');
     const w=[];
