@@ -16,8 +16,9 @@ Endpoints (CORS-open):
   GET  /status                     {mode, containers:[...]}
   GET  /gps                        latest gpsd fix {mode, lat, lon, speed_kph, ...}
   GET  /ism                        {running, decodes:[...]}  recent rtl_433 lines (incl. rssi)
+  GET  /stats                      host vitals {temp_c, load, mem, disk, uptime, net, online, ...}
 """
-import json, os, subprocess, time
+import json, os, re, shutil, subprocess, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT      = 8099
@@ -182,6 +183,84 @@ def aggregate():
     return sh(["python3", AGGREGATOR], 180)
 
 
+def system_stats():
+    """Host vitals for the hub's System panel — temp, load, mem, disk, uptime,
+    Pi power/throttle flags, the active WiFi (SSID + signal + IP), and a live
+    internet reachability check with round-trip time."""
+    st = {}
+    # SoC temperature (millidegrees C)
+    try:
+        with open("/sys/class/thermal/thermal_zone0/temp") as f:
+            st["temp_c"] = round(int(f.read().strip()) / 1000, 1)
+    except (OSError, ValueError):
+        st["temp_c"] = None
+    # load average + core count
+    try:
+        st["load1"], st["load5"], st["load15"] = (round(x, 2) for x in os.getloadavg())
+    except OSError:
+        st["load1"] = st["load5"] = st["load15"] = None
+    st["cpus"] = os.cpu_count()
+    # memory (from /proc/meminfo, kB)
+    try:
+        mem = {}
+        with open("/proc/meminfo") as f:
+            for line in f:
+                k, _, v = line.partition(":")
+                mem[k.strip()] = int(v.split()[0])
+        total, avail = mem.get("MemTotal", 0), mem.get("MemAvailable", 0)
+        st["mem_total_mb"] = round(total / 1024)
+        st["mem_used_mb"] = round((total - avail) / 1024)
+        st["mem_pct"] = round((total - avail) / total * 100) if total else None
+    except (OSError, ValueError):
+        st["mem_total_mb"] = st["mem_used_mb"] = st["mem_pct"] = None
+    # disk (root fs)
+    try:
+        du = shutil.disk_usage("/")
+        st["disk_total_gb"] = round(du.total / 1e9, 1)
+        st["disk_used_gb"] = round(du.used / 1e9, 1)
+        st["disk_pct"] = round(du.used / du.total * 100)
+    except OSError:
+        st["disk_total_gb"] = st["disk_used_gb"] = st["disk_pct"] = None
+    # uptime
+    try:
+        with open("/proc/uptime") as f:
+            st["uptime_s"] = int(float(f.read().split()[0]))
+    except (OSError, ValueError):
+        st["uptime_s"] = None
+    # Pi power/throttle flags (vcgencmd bitmask) — the tell for a flaky car supply
+    rc, out = sh(["vcgencmd", "get_throttled"], 5)
+    if rc == 0 and "throttled=" in out:
+        v = int(out.strip().split("=")[1], 16)
+        st["throttled_hex"] = hex(v)
+        st["undervolt_now"] = bool(v & 0x1)
+        st["undervolt_ever"] = bool(v & 0x10000)
+        st["throttle_now"] = bool(v & 0x4)
+        st["throttle_ever"] = bool(v & 0x40000)
+    else:
+        st["throttled_hex"] = None
+    # active WiFi: SSID + signal + interface, then its IP
+    net = {"ssid": None, "signal": None, "ip": None, "iface": None}
+    _, out = sh(["nmcli", "-t", "-f", "ACTIVE,SSID,SIGNAL,DEVICE", "dev", "wifi"], 10)
+    for line in out.splitlines():
+        p = line.split(":")
+        if p and p[0] == "yes":
+            net["ssid"] = p[1] or None
+            net["signal"] = int(p[2]) if len(p) > 2 and p[2].isdigit() else None
+            net["iface"] = p[3] if len(p) > 3 else None
+            break
+    _, out = sh(["nmcli", "-g", "IP4.ADDRESS", "dev", "show", net["iface"] or "wlan0"], 10)
+    if out.strip():
+        net["ip"] = out.strip().splitlines()[0].split("/")[0]
+    st["net"] = net
+    # live internet reachability + round-trip ("last ping")
+    rc, out = sh(["ping", "-c", "1", "-W", "1", "1.1.1.1"], 5)
+    st["online"] = rc == 0
+    m = re.search(r"time=([\d.]+)", out) if rc == 0 else None
+    st["ping_ms"] = round(float(m.group(1)), 1) if m else None
+    st["checked_ts"] = time.time()
+    return st
+
+
 def ism_decodes(n=80):
     cont = rtl_container()
     if not cont:
@@ -221,6 +300,8 @@ class H(BaseHTTPRequestHandler):
             self._send(200, ism_decodes())
         elif self.path == "/rec":
             self._send(200, rec_status())
+        elif self.path == "/stats":
+            self._send(200, system_stats())
         elif self.path == "/drives":
             self._send(200, list_drives())
         else:
