@@ -14,9 +14,13 @@ import json, os, subprocess, threading, time
 from datetime import datetime, timezone
 
 try:
-    from sensors_i2c import MPU6050, BME280, open_bus
-except Exception:                              # smbus/module missing -> GPS-only, never crash
-    MPU6050 = BME280 = open_bus = None
+    from sensors_i2c import BME280, open_bus   # smbus BME280 driver
+except Exception:
+    BME280 = open_bus = None
+try:
+    from bno08x_imu import BNO08xIMU            # Adafruit/Blinka BNO08x (on-chip fusion)
+except Exception:                              # lib/module missing -> GPS+BME only, never crash
+    BNO08xIMU = None
 
 DATA_ROOT = "/home/amans/civic/data/drives"   # absolute: service runs as root (~ would be /root)
 LIVE = "/home/amans/civic/data/live.json"     # latest IMU+env snapshot for the hub tiles
@@ -37,6 +41,7 @@ ENV = os.path.join(drive_dir, "env.jsonl")
 _last = {"lat": None, "lon": None, "speed_kph": None, "mode": 0}
 _live = {"imu": None, "env": None}            # newest reads, published to LIVE for the hub
 _lock = threading.Lock()
+_bus_lock = threading.Lock()                  # serialize the shared I2C bus: BNO (Blinka) vs BME (smbus)
 
 
 def publish_live():
@@ -144,11 +149,11 @@ def imu_loop(imu):
         while True:
             t0 = time.time()
             try:
-                r = imu.read()
-            except OSError:
-                time.sleep(0.5); continue      # transient I²C hiccup — skip a sample, keep going
-            r["t"] = now_iso()
-            r["amag"] = round((r["ax"] ** 2 + r["ay"] ** 2 + r["az"] ** 2) ** 0.5, 4)
+                with _bus_lock:
+                    r = imu.read()
+            except Exception:
+                time.sleep(0.3); continue      # transient SHTP/I²C hiccup — skip a sample, keep going
+            r["t"] = now_iso()                 # driver already provides amag (linear-accel magnitude)
             f.write(json.dumps(r) + "\n")
             with _lock:
                 _live["imu"] = r
@@ -164,7 +169,8 @@ def env_loop(bme):
     with open(ENV, "a") as f:
         while True:
             try:
-                r = bme.read()
+                with _bus_lock:
+                    r = bme.read()
             except OSError:
                 time.sleep(2); continue
             r["t"] = now_iso()
@@ -182,29 +188,25 @@ if __name__ == "__main__":
 
     # I²C sensors: start each thread only if it inits cleanly — the recorder must keep
     # banking GPS whether or not the IMU/BME are present.
-    if open_bus:
-        _bus = _imu = _bme = None
+    _imu = _bme = None
+    # IMU: BNO08x via Adafruit/Blinka (own I2C handle; on-chip fusion + raw sensors)
+    if BNO08xIMU:
         try:
-            _bus = open_bus(1)
+            _imu = BNO08xIMU()
         except Exception as e:
-            print(f"i2c bus open failed: {e}", flush=True)
-        # Build both sensor objects BEFORE starting any thread — constructing one while the
-        # other's loop is already hammering the bus was collapsing the BME init.
-        if _bus is not None:
-            try:
-                _imu = MPU6050(_bus)
-            except Exception as e:
-                print(f"IMU init skipped: {e}", flush=True)
-            try:
-                _bme = BME280(_bus)
-            except Exception as e:
-                print(f"BME init skipped: {e}", flush=True)
-        if _imu:
-            threading.Thread(target=imu_loop, args=(_imu,), daemon=True).start()
-            print(f"IMU (MPU6050) logging at {IMU_HZ:g} Hz -> imu.jsonl", flush=True)
-        if _bme:
-            threading.Thread(target=env_loop, args=(_bme,), daemon=True).start()
-            print("ENV (BME280) logging -> env.jsonl", flush=True)
+            print(f"IMU init skipped: {e}", flush=True)
+    # BME280 via smbus (shares the physical bus with the BNO -> guarded by _bus_lock)
+    if open_bus and BME280:
+        try:
+            _bme = BME280(open_bus(1))
+        except Exception as e:
+            print(f"BME init skipped: {e}", flush=True)
+    if _imu:
+        threading.Thread(target=imu_loop, args=(_imu,), daemon=True).start()
+        print(f"IMU (BNO08x) logging at {IMU_HZ:g} Hz -> imu.jsonl", flush=True)
+    if _bme:
+        threading.Thread(target=env_loop, args=(_bme,), daemon=True).start()
+        print("ENV (BME280) logging -> env.jsonl", flush=True)
 
     threading.Thread(target=gps_loop, daemon=True).start()
     decode_loop()

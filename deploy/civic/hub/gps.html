@@ -53,14 +53,15 @@ h1{font-size:1.6rem;font-weight:600}.back{font-family:var(--mono);font-size:11px
   <div class="stat"><div class="k">HDOP</div><div class="v" id="hdop">--</div></div>
 </div>
 
-<div class="sec">Motion · IMU <span id="imustate" style="color:var(--muted)">— raw board axes</span></div>
+<div class="sec">Motion · BNO08x <span id="imustate" style="color:var(--muted)">— fused, board frame</span></div>
 <div class="stats">
-  <div class="stat"><div class="k">|a| total</div><div class="v" id="amag">--</div></div>
-  <div class="stat"><div class="k">accel X</div><div class="v" id="ax">--</div></div>
-  <div class="stat"><div class="k">accel Y</div><div class="v" id="ay">--</div></div>
-  <div class="stat"><div class="k">accel Z</div><div class="v" id="az">--</div></div>
+  <div class="stat"><div class="k">|a| linear</div><div class="v" id="amag">--</div></div>
+  <div class="stat"><div class="k">lin accel X</div><div class="v" id="ax">--</div></div>
+  <div class="stat"><div class="k">lin accel Y</div><div class="v" id="ay">--</div></div>
+  <div class="stat"><div class="k">lin accel Z</div><div class="v" id="az">--</div></div>
   <div class="stat"><div class="k">gyro |ω|</div><div class="v" id="gmag">--</div></div>
-  <div class="stat"><div class="k">IMU temp</div><div class="v" id="imutemp">--</div></div>
+  <div class="stat"><div class="k">roll</div><div class="v" id="roll">--</div></div>
+  <div class="stat"><div class="k">pitch</div><div class="v" id="pitch">--</div></div>
 </div>
 
 <div class="sec">Environment · BME280</div>
@@ -127,15 +128,21 @@ async function pollImu(){
   try{
     const r=await fetch(`${API}/imu`,{cache:'no-store'}); const j=await r.json();
     const im=j.imu, en=j.env;
-    $('imustate').textContent = (j.fresh&&im)?'— live · raw board axes':'— no IMU data';
+    $('imustate').textContent = (j.fresh&&im)?'— live · fused, board frame':'— no IMU data';
     if(im){
-      $('amag').textContent   = im.amag!=null?im.amag.toFixed(2)+' g':'--';
-      $('ax').textContent      = im.ax!=null?im.ax.toFixed(2)+' g':'--';
-      $('ay').textContent      = im.ay!=null?im.ay.toFixed(2)+' g':'--';
-      $('az').textContent      = im.az!=null?im.az.toFixed(2)+' g':'--';
+      $('amag').textContent = im.amag!=null?im.amag.toFixed(2)+' g':'--';
+      $('ax').textContent   = im.lax!=null?im.lax.toFixed(2)+' g':'--';
+      $('ay').textContent   = im.lay!=null?im.lay.toFixed(2)+' g':'--';
+      $('az').textContent   = im.laz!=null?im.laz.toFixed(2)+' g':'--';
       const gm = (im.gx!=null)?Math.hypot(im.gx,im.gy,im.gz):null;
-      $('gmag').textContent    = gm!=null?gm.toFixed(0)+' °/s':'--';
-      $('imutemp').textContent = im.imu_temp_c!=null?im.imu_temp_c.toFixed(1)+' °C':'--';
+      $('gmag').textContent = gm!=null?gm.toFixed(0)+' °/s':'--';
+      if(im.qr!=null){   // roll/pitch from the game-rotation quaternion (qi,qj,qk,qr)=(x,y,z,w)
+        const x=im.qi,y=im.qj,z=im.qk,w=im.qr, R=180/Math.PI;
+        const roll=Math.atan2(2*(w*x+y*z),1-2*(x*x+y*y))*R;
+        let sp=2*(w*y-z*x); sp=Math.max(-1,Math.min(1,sp));
+        $('roll').textContent  = roll.toFixed(0)+'°';
+        $('pitch').textContent = (Math.asin(sp)*R).toFixed(0)+'°';
+      }
     }
     if(en){
       $('etemp').textContent   = en.temp_c!=null?en.temp_c.toFixed(1)+' °C':'--';
