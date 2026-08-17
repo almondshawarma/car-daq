@@ -202,7 +202,7 @@ async function refreshStats(){
       cell('Uptime',   fmtUp(s.uptime_s)),
       cell('Signal',   sig==null?'—':`${sig}<small>%</small>`, sig!=null&&sig<35?'warn':''),
       cell('Internet', s.online?(s.ping_ms!=null?`${s.ping_ms}<small>ms</small>`:'up'):'offline', s.online?'':'bad'),
-      cell('Network',  net.ssid?esc(net.ssid):'—', sig!=null&&sig<35?'warn':'', true),
+      cell('Network',  net.name?esc(net.name):'—', net.link==='wifi'&&sig!=null&&sig<35?'warn':'', true),
       cell('IP',       net.ip?esc(net.ip):'—', '', true),
     ];
     grid.innerHTML=cells.join('');

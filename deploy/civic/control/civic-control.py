@@ -238,19 +238,31 @@ def system_stats():
         st["throttle_ever"] = bool(v & 0x40000)
     else:
         st["throttled_hex"] = None
-    # active WiFi: SSID + signal + interface, then its IP
-    net = {"ssid": None, "signal": None, "ip": None, "iface": None}
-    _, out = sh(["nmcli", "-t", "-f", "ACTIVE,SSID,SIGNAL,DEVICE", "dev", "wifi"], 10)
-    for line in out.splitlines():
-        p = line.split(":")
-        if p and p[0] == "yes":
-            net["ssid"] = p[1] or None
-            net["signal"] = int(p[2]) if len(p) > 2 and p[2].isdigit() else None
-            net["iface"] = p[3] if len(p) > 3 else None
-            break
-    _, out = sh(["nmcli", "-g", "IP4.ADDRESS", "dev", "show", net["iface"] or "wlan0"], 10)
-    if out.strip():
-        net["ip"] = out.strip().splitlines()[0].split("/")[0]
+    # primary uplink: the interface the kernel actually routes the internet over
+    # (so USB tether / WiFi / wired are reported truthfully, not just WiFi)
+    net = {"link": None, "name": None, "ssid": None, "signal": None, "ip": None, "iface": None}
+    _, rt = sh(["ip", "route", "get", "1.1.1.1"], 5)   # "... dev eth1 src 172.20.10.4 ..."
+    mdev, msrc = re.search(r"\bdev\s+(\S+)", rt), re.search(r"\bsrc\s+(\S+)", rt)
+    iface = mdev.group(1) if mdev else None
+    net["iface"], net["ip"] = iface, (msrc.group(1) if msrc else None)
+    if iface and iface.startswith("wl"):
+        net["link"] = "wifi"
+        _, out = sh(["nmcli", "-t", "-f", "ACTIVE,SSID,SIGNAL", "dev", "wifi"], 10)
+        for line in out.splitlines():
+            p = line.split(":")
+            if p and p[0] == "yes":
+                net["ssid"] = p[1] or None
+                net["signal"] = int(p[2]) if len(p) > 2 and p[2].isdigit() else None
+                break
+        net["name"] = net["ssid"] or "Wi-Fi"
+    elif iface:
+        # wired/tethered — flag the iPhone USB tether by its Apple 172.20.10.0/28 subnet
+        if (net["ip"] or "").startswith("172.20.10."):
+            net["link"], net["name"] = "usb", "iPhone (USB)"
+        else:
+            net["link"], net["name"] = "eth", f"{iface} (wired)"
+    else:
+        net["name"] = "offline"
     st["net"] = net
     # live internet reachability + round-trip ("last ping")
     rc, out = sh(["ping", "-c", "1", "-W", "1", "1.1.1.1"], 5)
