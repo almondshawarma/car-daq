@@ -16,6 +16,7 @@ stretching. Wiring INT/RST (GPIO4/GPIO17) makes it more robust but isn't require
 """
 import time
 import board
+import digitalio
 from adafruit_bno08x.i2c import BNO08X_I2C
 from adafruit_bno08x import (
     BNO_REPORT_ACCELEROMETER,
@@ -29,9 +30,18 @@ _DEG = 57.295780    # deg per rad
 
 
 class BNO08xIMU:
-    def __init__(self, address=0x4B):
+    def __init__(self, address=0x4B, reset_pin=None):
         self._i2c = board.I2C()                       # default bus 1, uses the kernel baudrate
-        self.dev = BNO08X_I2C(self._i2c, address=address)
+        # RST is wired to GPIO17 (pin 11) and INT to GPIO4 (pin 7), but software-driven reset
+        # over the slow 50 kHz bus threw a Remote I/O error, and polling mode is reliable — so
+        # reset is OPT-IN (pass reset_pin=board.D17 to try it). The PCB will handle reset in HW.
+        reset = None
+        if reset_pin is not None:
+            try:
+                reset = digitalio.DigitalInOut(reset_pin)
+            except Exception:
+                reset = None
+        self.dev = BNO08X_I2C(self._i2c, reset=reset, address=address)
         for feat in (BNO_REPORT_ACCELEROMETER, BNO_REPORT_LINEAR_ACCELERATION,
                      BNO_REPORT_GYROSCOPE, BNO_REPORT_GAME_ROTATION_VECTOR):
             self.dev.enable_feature(feat)
