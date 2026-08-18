@@ -20,7 +20,7 @@ higher-grade equivalents later — the software path is the same.
 | Role | Part now | Bus | v1 upgrade (BUILD-GUIDE) |
 |---|---|---|---|
 | Compute | **Raspberry Pi 5 (4 GB)** + Active Cooler | — | same |
-| Boot media | USB SSD/stick *(bench)* | USB | high-endurance µSD or NVMe HAT for the car |
+| Boot media | **SanDisk High Endurance 128 GB** µSD | µSD | NVMe HAT (optional, faster) |
 | GPS | **VK-162** (u-blox 7) | USB | u-blox NEO-M9N + PPS (I²C) |
 | IMU | **GY-BNO08X** (BNO08x, on-chip fusion) | I²C `0x4B` | same class (BNO085/086) |
 | Baro/env | **GY-BME280** | I²C `0x76` | BME280/BME680 |
@@ -30,6 +30,13 @@ higher-grade equivalents later — the software path is the same.
 > see Troubleshooting). Use a **high-endurance / dashcam-rated** card or **NVMe** for any real install.
 > The Pi 5 boots from µSD, USB, or NVMe interchangeably — its bootloader lives in on-board EEPROM, so no
 > card is needed to *find* the OS, but the OS itself must always be present on the chosen media.
+>
+> **Migration done (2026-08-17):** civic was moved off a cheap USB stick onto the SanDisk High Endurance
+> µSD. Verified genuine first (`f3probe --destructive` → usable == announced size), then cloned live with
+> **`rpi-clone mmcblk0`** (copies OS + services + Tailscale + data, resizes root, rewrites the clone's
+> `cmdline`/`fstab` PARTUUID). `BOOT_ORDER=0xf461` already prefers the µSD, so a reboot switched over; the
+> USB stays inserted as a cold fallback (pull it and the Pi boots the USB again). Use the Lexar USB for
+> data offload, not boot.
 
 ---
 
