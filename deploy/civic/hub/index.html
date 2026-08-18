@@ -68,6 +68,17 @@ h1 .b{color:var(--amber)}
 .st.inactive{color:var(--muted)} .st.inactive .dot{background:var(--muted);box-shadow:none}
 .st.chk .dot{background:var(--amber);animation:p 1.1s infinite}
 @keyframes p{0%,100%{opacity:.35}50%{opacity:1}}
+.qr{position:relative;z-index:1;margin-top:2rem;padding-top:1.5rem;border-top:1px solid var(--border)}
+.qr-h{font-family:var(--mono);font-size:10px;letter-spacing:.15em;text-transform:uppercase;color:var(--muted);margin-bottom:.7rem}
+.qr-btns{display:flex;gap:.5rem;flex-wrap:wrap}
+.qbtn{font-family:var(--mono);font-size:12px;color:var(--white);background:rgba(232,140,42,.10);border:1px solid var(--border);border-radius:3px;padding:.65rem .9rem;cursor:pointer;flex:1;min-width:150px}
+.qbtn:hover{border-color:var(--amber-b)}
+.qbtn.active{background:rgba(232,140,42,.22);border-color:var(--amber-b);color:var(--amber)}
+.qr-panel{margin-top:1rem;display:flex;gap:1.1rem;align-items:center;flex-wrap:wrap;background:var(--bg2);border:1px solid var(--border);border-radius:3px;padding:1rem}
+.qr-code{background:#fff;padding:10px;border-radius:4px;line-height:0}
+.qr-code img,.qr-code canvas{display:block;width:200px;height:200px}
+.qr-text{font-family:var(--mono);font-size:12px;color:var(--dim);line-height:1.9;min-width:180px;flex:1}
+.qr-text b{color:var(--white)} .qr-text .big{color:var(--amber);font-size:14px;display:block;margin-bottom:.3rem}
 footer{position:relative;z-index:1;margin-top:2.5rem;font-family:var(--mono);font-size:10px;color:var(--muted);letter-spacing:.08em}
 </style>
 </head>
@@ -100,9 +111,22 @@ footer{position:relative;z-index:1;margin-top:2.5rem;font-family:var(--mono);fon
 
   <section class="grid" id="grid"></section>
 
+  <section class="qr">
+    <div class="qr-h">Passengers — scan to join</div>
+    <div class="qr-btns">
+      <button class="qbtn" id="qr-wifi">&#128246; Wi-Fi to join</button>
+      <button class="qbtn" id="qr-guest">&#128279; Guest page</button>
+    </div>
+    <div class="qr-panel" id="qr-panel" hidden>
+      <div class="qr-code" id="qr-code"></div>
+      <div class="qr-text" id="qr-text"></div>
+    </div>
+  </section>
+
   <footer id="foot">civic · self-hosted</footer>
 </div>
 
+<script src="https://cdn.jsdelivr.net/gh/davidshimjs/qrcodejs@master/qrcode.min.js"></script>
 <script>
 // Links resolve to whatever host you reached the hub on (Tailscale name, IP, or the car AP).
 const H = () => `${location.protocol}//${location.hostname}`;
@@ -113,8 +137,6 @@ const svc = [
    desc:'Planes overhead on a live map (dump1090). Run <code>civic-mode adsb</code> — offline until you switch the dongle.'},
   {id:'trip', label:'Playback · Obelisk', title:'Trip Viewer', url:'http://SERVER_TAILSCALE_IP:8096', live:true,
    desc:'Replay a past drive — GPS track, g-force telemetry, and dashcam, time-synced. Hosted on the Obelisk.'},
-  {id:'ism',  label:'433 MHz · CLI', title:'TPMS / ISM', port:null, live:false,
-   desc:'Tire-pressure sensors, weather stations, ISM devices (rtl_433). Run <code>civic-mode ism</code>.'},
   {id:'gps',  label:'Position · telemetry', title:'GPS & Sensors', url:'/gps.html', live:true,
    desc:'Live map, speed, satellites & 433 feed from the working GPS — g-force/CAN join once the sensors are wired.'},
   {id:'drives', label:'Log · recorded', title:'Drives', url:'/drives.html', live:true,
@@ -216,6 +238,26 @@ async function refreshStats(){
   }catch(e){ when.textContent='control offline (:8099)'; when.style.color='var(--maroon)'; }
 }
 refreshStats(); setInterval(refreshStats, 5000);
+
+// ---- passenger QR codes (admin hub only; the AP password comes from the subnet-guarded /ap) ----
+const qpanel=document.getElementById('qr-panel'), qcode=document.getElementById('qr-code'), qtext=document.getElementById('qr-text');
+function drawQR(text){ qcode.innerHTML='';
+  if(window.QRCode){ new QRCode(qcode,{text,width:200,height:200,correctLevel:QRCode.CorrectLevel.M}); }
+  else { qcode.innerHTML='<div style="color:#000;font-family:monospace;font-size:11px;padding:8px;max-width:200px;word-break:break-all">'+text+'</div>'; } }
+async function getAp(){ try{ return await (await fetch(`${CTRL}/ap`,{cache:'no-store'})).json(); }catch(e){ return null; } }
+function qActive(id){ document.getElementById('qr-wifi').classList.toggle('active',id==='wifi');
+  document.getElementById('qr-guest').classList.toggle('active',id==='guest'); qpanel.hidden=false; }
+document.getElementById('qr-wifi').onclick=async()=>{
+  qActive('wifi'); const a=await getAp();
+  if(!a||!a.up){ qcode.innerHTML=''; qtext.innerHTML='<span class="big">AP is down</span>Raise it first:  <b>civic ap up</b>'; return; }
+  drawQR(`WIFI:T:WPA;S:${a.ssid};P:${a.pass||''};;`);
+  qtext.innerHTML=`<span class="big">Join this Wi-Fi</span>Network <b>${a.ssid}</b><br>Password <b>${a.pass||'(hidden)'}</b><br><span style="color:var(--muted)">scan to join automatically</span>`;
+};
+document.getElementById('qr-guest').onclick=async()=>{
+  qActive('guest'); const a=await getAp(); const url=(a&&a.guest_url)||'http://10.42.0.1:8098/';
+  drawQR(url);
+  qtext.innerHTML=`<span class="big">Open the guest page</span><b>${url}</b><br><span style="color:var(--muted)">${(a&&a.up)?'scan after joining the Wi-Fi':'raise the AP first: civic ap up'}</span>`;
+};
 
 document.getElementById('foot').textContent = `${location.hostname} · self-hosted · ${new Date().getFullYear()}`;
 </script>

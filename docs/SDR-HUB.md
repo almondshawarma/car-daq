@@ -122,10 +122,14 @@ give guests a curated read-only subset on the AP.**
 - [x] **guest page** (`/guest.html`) — the passenger view: live speed + current position (no history),
       **live g-force + cabin env** (BNO08x `/imu`), the live radio feed / OpenWebRX link, **passenger radio
       mode-switch** (shared dongle), and the car's aggregate totals. No admin, no route history, no home.
-- [~] **#3 enforcement kit — WRITTEN, not yet run** (`deploy/civic/guest-ap/`): a guest-only nginx (`:8098`
-      serving only `guest.html` + aggregate), a NetworkManager "civic" AP, and an nftables interface-binding
-      so AP guests reach only the guest page + SDR + control and **cannot** touch the private hub `:80`
-      (drive history, admin). Activate in the in-car session — it reconfigures Wi-Fi, so run with a
-      keyboard/monitor fallback; `teardown.sh` reverts everything. Optional captive-portal auto-open noted.
+- [x] **#3 — LIVE + verified.** Guest AP deployed: `civic ap up` raises the "civic" Wi-Fi (`10.42.0.1`), a
+      guest-only nginx (`:8098`) serves the passenger page, and an nftables interface-binding blocks AP
+      guests from the private hub `:80` (history/admin). Managed with
+      **`civic ap {up | test [N] | keep | pass <pw> | down}`**; three safety nets — tether, dead-man's
+      switch (`ap test`), and reboot-bail (`civic-ap-boot-safe.service`). The USB/iPhone tether is
+      *ethernet* (`eth1`), so **AP + uplink run at once — no dongle needed**. The admin hub has **QR
+      buttons** (join-Wi-Fi QR + guest-page QR) fed by the **subnet-guarded `/ap`** endpoint — the AP
+      password is never served to a client on the `10.42.0.x` guest subnet.
+- [ ] optional: captive-portal auto-open (nodogsplash) so joining "civic" pops the guest page.
 - [ ] geotag decodes (RSSI + GPS) → RF maps + **RF-source geolocation from the moving platform**
       (log RSSI vs. position over a drive, estimate transmitter locations); route RF-anomaly baseline

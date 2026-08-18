@@ -29,6 +29,8 @@ LIVE      = "/home/amans/civic/data/live.json"   # IMU+env snapshot the recorder
 PROCESSOR = "/home/amans/civic/processor/process_drive.py"
 CONVERTER = "/home/amans/civic/offload/civic_to_trip.py"
 AGGREGATOR = "/home/amans/civic/aggregate/aggregate.py"
+AP_PASS_FILE = "/home/amans/civic/guest-ap/ap.pass"
+AP_SUBNET = "10.42.0."     # guests live here; never hand them the AP password
 COMPOSE   = ["docker", "compose", "-f", f"{CIVIC_DIR}/docker-compose.yml",
              "--project-directory", CIVIC_DIR]
 RTL_ISM   = "civic-rtl433"     # hopping 315 + 433.92
@@ -287,6 +289,25 @@ def imu_live():
     return snap
 
 
+def ap_up_check():
+    _, out = sh(["nmcli", "-t", "-f", "NAME", "connection", "show", "--active"], 5)
+    return any("hotspot" in ln.lower() for ln in out.splitlines())
+
+
+def ap_info(client_ip):
+    """AP status for the admin hub's QR buttons. The password is returned ONLY to
+    non-guest clients — a guest on the AP subnet (10.42.0.x) never gets it."""
+    info = {"up": ap_up_check(), "ssid": "civic", "ip": "10.42.0.1",
+            "guest_url": "http://10.42.0.1:8098/", "pass": None}
+    if not (client_ip or "").startswith(AP_SUBNET):
+        try:
+            with open(AP_PASS_FILE) as f:
+                info["pass"] = f.read().strip()
+        except OSError:
+            pass
+    return info
+
+
 def ism_decodes(n=80):
     cont = rtl_container()
     if not cont:
@@ -332,6 +353,8 @@ class H(BaseHTTPRequestHandler):
             self._send(200, system_stats())
         elif self.path == "/drives":
             self._send(200, list_drives())
+        elif self.path == "/ap":
+            self._send(200, ap_info(self.client_address[0]))
         else:
             self._send(404, {"error": "not found"})
 
