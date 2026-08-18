@@ -119,8 +119,14 @@ give guests a curated read-only subset on the AP.**
 - [x] dedicated **315 MHz TPMS mode** (fixed, never hops) + **RSSI** capture (`-M level`)
 - [ ] admin user + enable the RTL-SDR device profile in OpenWebRX (interactive)
 - [ ] offline basemap tiles for the GPS map (car AP has no internet uplink)
-- [ ] **#3 — DEFERRED:** guest Wi-Fi AP + captive portal + curated guest hub, with
-      interface/firewall binding. Design is above ("two planes"). Held until it can be
-      tested *in the car* — reconfiguring `wlan0` risks locking us out of the Pi remotely.
+- [x] **guest page** (`/guest.html`) — the curated, **read-only** passenger view: live speed + current
+      position (no history track), the live radio feed / OpenWebRX link, and the car's aggregate totals.
+      No controls, no admin, no precise route history, no home. Point passengers here (QR / short URL).
+- [ ] **#3 — DEFERRED (in-car):** guest Wi-Fi AP ("civic") + captive portal (auto-open `/guest.html`) +
+      **interface binding** — this is the *enforcement*: bind the private hub/precise pages (`drives.html`,
+      `aggregate.html`) + all control `POST`s to `tailscale0`, expose only `/guest.html` + read endpoints
+      on the AP, firewall the rest. Until this lands, `guest.html` is the curated experience but a curious
+      passenger on the LAN could still reach the private pages. Held for in-car testing (reconfiguring
+      `wlan0` risks locking us out remotely — do it with a keyboard/monitor fallback).
 - [ ] geotag decodes (RSSI + GPS) → RF maps + **RF-source geolocation from the moving platform**
       (log RSSI vs. position over a drive, estimate transmitter locations); route RF-anomaly baseline

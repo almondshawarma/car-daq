@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Riding · civic</title>
+<meta name="theme-color" content="#0A0A0F">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{--bg:#0A0A0F;--bg2:#111118;--amber:#E88C2A;--white:#F2EDE4;--dim:rgba(242,237,228,.55);
+--muted:rgba(242,237,228,.3);--blue:#6FA3CC;--teal:#5C8A87;--maroon:#a24b57;--border:rgba(242,237,228,.08);
+--amber-b:rgba(232,140,42,.28);--mono:'IBM Plex Mono',ui-monospace,monospace;--serif:Georgia,serif}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--white);font-family:var(--serif);padding:1.5rem 1.25rem 3rem;max-width:760px;margin:0 auto;-webkit-font-smoothing:antialiased}
+a{color:var(--amber);text-decoration:none}
+.glow{position:fixed;top:-20vh;left:50%;transform:translateX(-50%);width:90vw;height:40vh;background:radial-gradient(ellipse,rgba(232,140,42,.08),transparent 70%);pointer-events:none;z-index:0}
+header{position:relative;z-index:1;margin-bottom:1.25rem}
+.eyebrow{font-family:var(--mono);font-size:10px;letter-spacing:.22em;text-transform:uppercase;color:var(--amber);opacity:.85}
+h1{font-size:2rem;font-weight:600;margin:.3rem 0}
+.sub{color:var(--dim);font-size:.95rem;max-width:52ch}
+.sec{font-family:var(--mono);font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted);margin:1.6rem 0 .5rem}
+.speedwrap{display:flex;align-items:baseline;gap:.6rem;margin:.3rem 0 .2rem}
+.speed{font-family:var(--mono);font-size:3.6rem;font-weight:500;line-height:1;color:var(--amber)}
+.speed .u{font-size:.9rem;color:var(--dim);margin-left:.3rem}
+.fix{font-family:var(--mono);font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.fix.on{color:var(--teal)}
+#map{height:260px;border:1px solid var(--border);border-radius:3px;background:#0d0d14;margin:.5rem 0}
+.leaflet-tile{filter:brightness(.7) contrast(1.05) hue-rotate(180deg) invert(1)}
+.card{background:var(--bg2);border:1px solid var(--border);border-radius:3px;padding:1rem 1.1rem;position:relative;z-index:1}
+.card p{color:var(--dim);font-size:.9rem}
+.btnrow{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.6rem}
+.btn{font-family:var(--mono);font-size:12px;color:var(--white);background:rgba(232,140,42,.12);border:1px solid var(--amber-b);border-radius:3px;padding:.55rem .9rem;text-decoration:none;display:inline-block}
+.feed{background:var(--bg2);border:1px solid var(--border);border-radius:3px;max-height:180px;overflow:auto;font-family:var(--mono);font-size:11px;margin-top:.4rem}
+.row{display:flex;gap:.6rem;padding:.35rem .7rem;border-bottom:1px solid var(--border)}
+.row .m{color:var(--amber);min-width:110px}.row .d{color:var(--dim);flex:1;word-break:break-word}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:.6rem;margin-top:.4rem}
+.stat{background:var(--bg2);border:1px solid var(--border);border-radius:3px;padding:.65rem .8rem}
+.stat .k{font-family:var(--mono);font-size:9px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+.stat .v{font-family:var(--mono);font-size:1.2rem;color:var(--white);margin-top:.15rem}
+.muted{color:var(--muted);font-family:var(--mono);font-size:11px}
+footer{position:relative;z-index:1;margin-top:2rem;font-family:var(--mono);font-size:10px;color:var(--muted)}
+</style>
+</head>
+<body>
+<div class="glow"></div>
+<header>
+  <span class="eyebrow">You're riding in an instrument</span>
+  <h1>civic</h1>
+  <p class="sub">This car measures the world it drives through. Here's what it's sensing, live — help yourself.</p>
+</header>
+
+<div class="sec">Right now <span class="fix" id="fix">·</span></div>
+<div class="speedwrap"><span class="speed" id="speed">--</span><span class="u">km/h</span></div>
+<div id="map"></div>
+
+<div class="sec">The radio <span class="muted" id="mode">·</span></div>
+<div class="card">
+  <p id="radiodesc">A software-defined radio listens to the airwaves around the car.</p>
+  <div class="btnrow" id="radiobtns"></div>
+  <div class="feed" id="feed" hidden></div>
+</div>
+
+<div class="sec">Motion &amp; road</div>
+<div class="card"><p id="telem">Vehicle-dynamics sensors (g-force, road roughness) come online once they're wired in — coming soon.</p></div>
+
+<div class="sec">What this car has measured</div>
+<div class="stats" id="stats"><div class="muted" style="padding:.5rem">loading…</div></div>
+
+<footer id="foot">civic · a rolling science experiment · read-only</footer>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const H = `${location.protocol}//${location.hostname}`;
+const API = `${H}:8099`;
+let map, marker;
+function initMap(){ map=L.map('map',{attributionControl:false,zoomControl:true}).setView([30.6,-96.3],13);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19}).addTo(map); }
+const $=id=>document.getElementById(id);
+
+async function live(){
+  try{
+    const g=await (await fetch(`${API}/gps`,{cache:'no-store'})).json();
+    const f=$('fix'); f.textContent=g.mode>=3?'GPS locked':g.mode===2?'2D fix':'finding satellites';
+    f.className='fix '+(g.mode>=3?'on':'');
+    $('speed').textContent=g.speed_kph!=null?g.speed_kph.toFixed(0):'--';
+    if(g.lat!=null&&g.lon!=null){ const ll=[g.lat,g.lon];
+      if(!marker){marker=L.circleMarker(ll,{radius:8,color:'#E88C2A',fillColor:'#E88C2A',fillOpacity:.9}).addTo(map);map.setView(ll,15);}
+      else{marker.setLatLng(ll);map.panTo(ll);} }
+  }catch(e){ $('fix').textContent='connecting…'; }
+}
+async function radio(){
+  try{
+    const s=await (await fetch(`${API}/status`,{cache:'no-store'})).json();
+    const m=s.mode; $('mode').textContent=m&&m!=='idle'?m.toUpperCase():'idle';
+    const desc={sdr:'Tune across FM, aircraft, and more — it streams to your phone.',
+      adsb:'Tracking aircraft flying overhead right now.',
+      tpms:'Reading tyre-pressure sensors from nearby cars (315 MHz).',
+      ism:'Decoding weather stations and sensors on the air (315 / 433 MHz).',
+      idle:'The radio is idle right now.'}[m]||'Listening to the airwaves.';
+    $('radiodesc').textContent=desc;
+    const b=$('radiobtns'); b.innerHTML='';
+    if(m==='sdr') b.innerHTML=`<a class="btn" href="${H}:8073" target="_blank">Tune the radio &rarr;</a>`;
+    if(m==='adsb') b.innerHTML=`<a class="btn" href="${H}:8080" target="_blank">See the planes &rarr;</a>`;
+    // live decode feed for the sensor modes
+    const feed=$('feed');
+    if(m==='tpms'||m==='ism'){
+      const j=await (await fetch(`${API}/ism`,{cache:'no-store'})).json();
+      const seen=new Map(); (j.decodes||[]).forEach(d=>seen.set((d.model||'?')+'/'+(d.id??''),d));
+      feed.hidden=false;
+      feed.innerHTML=[...seen.values()].slice(-25).reverse().map(d=>{
+        const bits=Object.entries(d).filter(([k])=>!['time','mic','model','id','rssi','snr','noise','mod','freq','freq1','freq2'].includes(k)).map(([k,v])=>`${k}=${v}`).join(' ');
+        return `<div class="row"><span class="m">${d.model||'?'}${d.id!=null?' ['+d.id+']':''}</span><span class="d">${bits}</span></div>`;
+      }).join('')||'<div class="row"><span class="d">listening…</span></div>';
+    } else { feed.hidden=true; }
+  }catch(e){}
+}
+async function totals(){
+  try{
+    const a=await (await fetch(`/aggregate/index.json`,{cache:'no-store'})).json();
+    const t=a.totals||{}; const h=Math.floor((t.duration_s||0)/3600);
+    $('stats').innerHTML=
+      `<div class="stat"><div class="k">Drives</div><div class="v">${t.drives??'—'}</div></div>`+
+      `<div class="stat"><div class="k">Distance</div><div class="v">${t.distance_km??0} km</div></div>`+
+      `<div class="stat"><div class="k">Hours logged</div><div class="v">${h}</div></div>`+
+      `<div class="stat"><div class="k">Sensors heard</div><div class="v">${t.tpms??'—'}</div></div>`;
+  }catch(e){ $('stats').innerHTML='<div class="muted" style="padding:.5rem">no drives yet</div>'; }
+}
+initMap(); live(); radio(); totals();
+setInterval(live,1500); setInterval(radio,4000); setInterval(totals,30000);
+</script>
+</body>
+</html>
