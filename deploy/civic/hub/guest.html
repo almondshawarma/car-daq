@@ -103,7 +103,8 @@ function initMap(){ map=L.map('map',{attributionControl:false,zoomControl:true})
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19}).addTo(map);
   trail=L.polyline([],{color:'#E88C2A',weight:3,opacity:.7}).addTo(map); }
 const $=id=>document.getElementById(id);
-const cell=(k,u,v,d=2)=>`<div class="m"><div class="k">${k}</div><div class="v">${v==null?'–':(+v).toFixed(d)} ${u}</div></div>`;
+const cell=(k,u,v,d=2)=>{const disp=v==null?'–':(typeof v==='string'&&isNaN(+v)?v:(+v).toFixed(d));
+  return `<div class="m"><div class="k">${k}</div><div class="v">${disp}${u?' '+u:''}</div></div>`;};
 
 async function live(){
   try{
@@ -112,7 +113,7 @@ async function live(){
     f.className='fix '+(g.mode>=3?'on':'');
     $('speed').textContent=g.speed_kph!=null?g.speed_kph.toFixed(0):'--';
     $('gpsmini').innerHTML=
-      cell('satellites','',g.sats_used!=null?`${g.sats_used}/${g.sats_seen}`:null,0).replace(' </','</')
+      cell('satellites','',g.sats_used!=null?`${g.sats_used}/${g.sats_seen??'?'}`:null)
       + cell('accuracy (HDOP)','',g.hdop,2) + cell('altitude','m',g.alt_m,0) + cell('heading','°',g.track_deg,0);
     if(g.lat!=null&&g.lon!=null){ const ll=[g.lat,g.lon];
       if(!marker){marker=L.circleMarker(ll,{radius:8,color:'#E88C2A',fillColor:'#E88C2A',fillOpacity:.9}).addTo(map);map.setView(ll,15);}

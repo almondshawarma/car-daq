@@ -41,6 +41,11 @@ extra hardware: `wlan0` = the "civic" AP, `eth1` = uplink + management (Tailscal
 dongle is only worth it if you'd rather uplink over a *Wi-Fi hotspot* than the USB cable.) At home,
 `civic ap down` frees `wlan0` to rejoin home Wi-Fi for syncing.
 
+**Guests get internet through the Pi too.** `civic ap up` sets up NAT so AP clients route out via whatever
+uplink the Pi has — needed for the guest page's map tiles (OpenStreetMap) to load. Docker forces the
+`FORWARD` policy to `drop`, so the kit explicitly opens the guest↔uplink hop via `DOCKER-USER` + a
+masquerade on the guest subnet; `teardown.sh` removes them.
+
 ## Activate (in the car, with a fallback)
 
 ```bash

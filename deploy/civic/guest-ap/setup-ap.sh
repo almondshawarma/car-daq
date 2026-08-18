@@ -33,6 +33,20 @@ sudo nmcli device wifi hotspot ifname "$IFACE" ssid "$SSID" password "$AP_PASS" 
 # autoconnect OFF so the Pi doesn't become an AP on every boot until you trust it.
 sudo nmcli connection modify Hotspot connection.autoconnect no 2>/dev/null || true
 
+# --- let guests reach the internet through the Pi's uplink (the tether) ---------------------------
+# Docker sets the FORWARD policy to DROP, so guest→internet is blocked until we explicitly allow the
+# guest↔uplink hop via DOCKER-USER, plus masquerade the guest subnet. Uplink = whatever routes out.
+UPLINK="$(ip route get 1.1.1.1 2>/dev/null | grep -o 'dev [^ ]*' | awk '{print $2}')"
+if [ -n "$UPLINK" ]; then
+  echo 1 | sudo tee /proc/sys/net/ipv4/ip_forward >/dev/null
+  sudo iptables -C DOCKER-USER -i "$IFACE"  -o "$UPLINK" -j ACCEPT 2>/dev/null || sudo iptables -I DOCKER-USER -i "$IFACE"  -o "$UPLINK" -j ACCEPT
+  sudo iptables -C DOCKER-USER -i "$UPLINK" -o "$IFACE"  -j ACCEPT 2>/dev/null || sudo iptables -I DOCKER-USER -i "$UPLINK" -o "$IFACE"  -j ACCEPT
+  sudo iptables -t nat -C POSTROUTING -s 10.42.0.0/24 -o "$UPLINK" -j MASQUERADE 2>/dev/null || sudo iptables -t nat -A POSTROUTING -s 10.42.0.0/24 -o "$UPLINK" -j MASQUERADE
+  echo "guest internet: routed via $UPLINK (NAT)"
+else
+  echo "no uplink found — guests will have local access only (no internet, so map tiles won't load)"
+fi
+
 echo
 echo "AP '$SSID' up. Pi = 10.42.0.1."
 echo "Guests: join Wi-Fi '$SSID' → open  http://10.42.0.1:8098/   (fixed IP — QR-friendly)"
