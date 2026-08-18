@@ -119,14 +119,13 @@ give guests a curated read-only subset on the AP.**
 - [x] dedicated **315 MHz TPMS mode** (fixed, never hops) + **RSSI** capture (`-M level`)
 - [ ] admin user + enable the RTL-SDR device profile in OpenWebRX (interactive)
 - [ ] offline basemap tiles for the GPS map (car AP has no internet uplink)
-- [x] **guest page** (`/guest.html`) — the curated, **read-only** passenger view: live speed + current
-      position (no history track), the live radio feed / OpenWebRX link, and the car's aggregate totals.
-      No controls, no admin, no precise route history, no home. Point passengers here (QR / short URL).
-- [ ] **#3 — DEFERRED (in-car):** guest Wi-Fi AP ("civic") + captive portal (auto-open `/guest.html`) +
-      **interface binding** — this is the *enforcement*: bind the private hub/precise pages (`drives.html`,
-      `aggregate.html`) + all control `POST`s to `tailscale0`, expose only `/guest.html` + read endpoints
-      on the AP, firewall the rest. Until this lands, `guest.html` is the curated experience but a curious
-      passenger on the LAN could still reach the private pages. Held for in-car testing (reconfiguring
-      `wlan0` risks locking us out remotely — do it with a keyboard/monitor fallback).
+- [x] **guest page** (`/guest.html`) — the passenger view: live speed + current position (no history),
+      **live g-force + cabin env** (BNO08x `/imu`), the live radio feed / OpenWebRX link, **passenger radio
+      mode-switch** (shared dongle), and the car's aggregate totals. No admin, no route history, no home.
+- [~] **#3 enforcement kit — WRITTEN, not yet run** (`deploy/civic/guest-ap/`): a guest-only nginx (`:8098`
+      serving only `guest.html` + aggregate), a NetworkManager "civic" AP, and an nftables interface-binding
+      so AP guests reach only the guest page + SDR + control and **cannot** touch the private hub `:80`
+      (drive history, admin). Activate in the in-car session — it reconfigures Wi-Fi, so run with a
+      keyboard/monitor fallback; `teardown.sh` reverts everything. Optional captive-portal auto-open noted.
 - [ ] geotag decodes (RSSI + GPS) → RF maps + **RF-source geolocation from the moving platform**
       (log RSSI vs. position over a drive, estimate transmitter locations); route RF-anomaly baseline

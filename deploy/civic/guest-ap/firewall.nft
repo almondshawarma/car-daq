@@ -1,0 +1,33 @@
+#!/usr/sbin/nft -f
+#
+# firewall.nft — interface binding for the guest AP.
+# Traffic arriving on the AP interface may reach ONLY the guest-safe ports; everything private
+# (the hub :80 with drive history + admin, Grafana, etc.) is dropped for AP clients. Traffic on any
+# other interface — including tailscale0 (Aman) and localhost — is untouched.
+#
+# EDIT "wlan0" below to match your AP interface (AP_IFACE in setup-ap.sh) before applying.
+# Apply:   sudo nft -f firewall.nft
+# Remove:  sudo nft delete table inet civic_guest
+#
+# Guest-safe ports: 8098 guest nginx · 8099 control (reads + mode-switch) · 8073 OpenWebRX · 8080 ADS-B.
+
+define AP_IF = "wlan0"
+
+table inet civic_guest {
+  chain input {
+    type filter hook input priority -10; policy accept;
+
+    # only police packets that arrived on the AP interface
+    iifname != $AP_IF accept
+
+    # essentials for the captive network itself
+    iifname $AP_IF udp dport { 53, 67 } accept          # DNS + DHCP (dnsmasq)
+    iifname $AP_IF icmp type echo-request accept
+
+    # the guest-safe application ports
+    iifname $AP_IF tcp dport { 8098, 8099, 8073, 8080 } accept
+
+    # everything else from the AP is refused (the private hub :80, dashboards, ssh, …)
+    iifname $AP_IF drop
+  }
+}

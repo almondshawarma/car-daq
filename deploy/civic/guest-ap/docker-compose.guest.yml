@@ -1,0 +1,13 @@
+# Guest-only nginx — serves ONLY guest.html (as /) + the aggregate totals, on :8098.
+# It has no access to the private hub pages, so AP guests firewalled to :8098 see the
+# guest view and nothing else.  Run from ~/civic/guest-ap/:
+#   docker compose -f docker-compose.guest.yml up -d
+services:
+  guest:
+    image: nginx:alpine
+    container_name: civic-guest
+    restart: unless-stopped
+    ports: ["8098:80"]
+    volumes:
+      - ../hub/guest.html:/usr/share/nginx/html/index.html:ro   # guest.html served as /
+      - ../data/aggregate:/usr/share/nginx/html/aggregate:ro    # totals only (index.json)
