@@ -197,6 +197,45 @@ userspace SPI) on CE1; keep `dtparam=i2c_arm_baudrate=50000`.
 > and common for supercap HATs, but put proper protection (fuse, TVS, ideal-diode, reverse-polarity) on the
 > carrier's input, because the car's 12 V is a hostile supply.
 
+## KiCad symbols & footprints — what you actually place
+
+Because v1 **sockets breakouts**, your schematic is mostly **connectors + power + protection + EEPROM** —
+you rarely place a sensor IC. Sources:
+
+| Need | Where |
+|---|---|
+| **Pi 40-pin header** | KiCad built-in `Connector_Generic:Conn_02x20_Odd_Even` (the template has it placed) |
+| **Qwiic / STEMMA-QT** (I²C breakouts) | `Connector_JST:JST_SH_BM04B-SRSS-TB_1x04` footprint + `Conn_01x04` symbol, or the **SparkFun KiCad lib** Qwiic part |
+| **0.1″ headers** (ICM, CAN, GNSS breakouts) | `Connector_PinHeader_2.54mm` footprints, `Conn_01xNN` symbols — match each breakout's pin order |
+| **HAT+ ID EEPROM** | `Memory_EEPROM:24LC32` + SOIC-8 |
+| **Passives / protection** | `Device:R`, `Device:C`, `Device:D_TVS`, polyfuse, P-MOSFET (reverse-polarity) |
+| **Any bare chip later** (ICM, MCP2518FD, buck) | vendor libs, or **SnapEDA / Component Search Engine / Ultra Librarian** |
+
+**Libraries to add:** [SparkFun-KiCad-Libraries](https://github.com/sparkfun/SparkFun-KiCad-Libraries) (Qwiic +
+their breakout footprints) and the [Adafruit-KiCad-Library](https://github.com/adafruit/Adafruit-KiCad-Library)
+(STEMMA-QT). The rest is KiCad built-ins.
+
+## Schematic, sheet by sheet
+
+**Sheet 1 — Power & protection** *(the part to get right)*
+- 12 V (ACC-switched) input → **polyfuse → reverse-polarity P-FET → TVS clamp** → **automotive buck
+  (9–36 V → 5 V/5 A)** → 5 V rail → **supercap UPS** (module, or LTC3350 + cap bank) → Pi header **pins 2/4**.
+- **3.3 V**: use the Pi's (pins 1/17) for v1 — simpler than a local LDO.
+- **ACC-sense**: 12 V ACC → divider (~10 k / 3.3 k) + 3.3 V clamp → GPIO23. **UPS power-good** → GPIO24.
+
+**Sheet 2 — Pi header + ID**
+- Place the 2×20 header; label every net per the pin map above.
+- **ID EEPROM** (24C32) on ID_SD/ID_SC (27/28) with pull-ups + WP — optional but tidy.
+- **I²C pull-ups** (~2.2–4.7 k) once on the bus; break out SPI, UART, PPS, the control GPIOs.
+
+**Sheet 3 — Sensors & connectors**
+- **I²C**: Qwiic connectors (chain, or a Qwiic hub) for BNO / BME / DPS / RM3100.
+- **SPI**: a 0.1″ header for the **ICM-42688-P** breakout (MOSI/MISO/SCLK/CE1/INT/3V3/GND).
+- **CAN**: MCP2518FD (module on a header, or the chip + an **isolated** transceiver like ISO1042 + isolated
+  DC-DC) → OBD connector (CAN-H/L/GND). **Listen-only; 120 Ω termination left un-populated.**
+- **GNSS**: a generic **5-pin header — TX / RX / PPS / 3V3 / GND** — that fits *any* u-blox breakout
+  (VK-162 leads, NEO-M9N, or ZED-F9P). Reserve it now (see note below).
+
 ## What stays off the PCB
 - **SDR (RTL-SDR)** and the **GNSS antenna** stay as USB/coax modules — RF wants distance from the digital
   noise and its own placement. The carrier just needs to not fight them.
