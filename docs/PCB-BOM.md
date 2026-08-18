@@ -1,0 +1,164 @@
+---
+tags: [car-daq, pcb, hardware, bom, kicad, sensors]
+type: reference
+ai: open
+aliases: ["Car DAQ PCB BOM", "v1 carrier BOM", "carrier board parts"]
+---
+
+# Helios Car DAQ — v1 carrier PCB, parts & rationale
+
+> The parts list for the **Rung-4 v1 carrier board**: a Raspberry Pi 5 HAT that **sockets breakout
+> modules** (no fine-pitch chip soldering yet). Design philosophy below is deliberately biased toward
+> **maximum raw, time-synchronized data** — because the analysis that makes this project *high-signal for
+> estimation / robotics / autonomy / aerospace roles* is **doing the sensor fusion yourself** (Kalman /
+> EKF / factor graphs), and you can't fuse data you threw away at the sensor.
+
+## The thesis (why this BOM looks the way it does)
+
+The job-relevant skills this project can demonstrate are: **raw sensor handling, time synchronization,
+coordinate frames, calibration (bias/scale/misalignment), and tightly-coupled fusion.** So three rules
+drive every choice:
+
+1. **Log raw, not just fused.** Keep the BNO08x's on-chip fusion as a *reference to validate against*, but
+   also carry a **high-quality raw IMU** you run your own filter on. "My EKF vs the $10 chip's fusion" is
+   the story.
+2. **One clock to rule them all.** Every stream timestamped against **GPS PPS**. Fusion is only valid if
+   the sensors share a timebase; a disciplined PPS clock is what separates a real estimation project from a
+   toy. This is non-negotiable.
+3. **Get raw GNSS observables.** Position fixes are cooked; **raw pseudorange / carrier-phase** (RXM-RAWX)
+   let you do *tightly-coupled* GNSS-INS — the single most impressive estimation flex here.
+
+## Board concept
+
+The carrier is a **Pi 5 HAT**: a PCB that mounts on the 40-pin header and presents **sockets/connectors**
+for the sensor breakouts. You solder **through-hole headers and Qwiic connectors** (beginner-friendly) —
+not the sensor ICs themselves. v2 (later) integrates the mastered digital sensors as bare chips.
+
+---
+
+## v1 — design these in now
+
+### Compute + carrier
+| Part | Bus | Why |
+|---|---|---|
+| **Raspberry Pi 5 (4–8 GB)** | — | the brain; the carrier is a HAT on top |
+| **Carrier PCB** (HAT form factor, 40-pin) | — | sockets the breakouts; ground plane, decoupling, test points |
+| **Stacking 40-pin header** | — | pass-through so the header stays accessible |
+
+### Motion — rich + raw (the core)
+| Part | Bus | Role |
+|---|---|---|
+| **BNO08x** *(have it)* | I²C `0x4B` | on-chip 9-axis **fused reference** — quaternion + linear accel; your ground-truth-ish comparison |
+| **ICM-42688-P** | SPI (or I²C) | **the raw IMU star** — very low noise/bias 6-axis, runs 200 Hz–8 kHz. This is what your *own* Kalman filter eats |
+| *(alt/higher-end)* ISM330DHCX or ADIS16505 | SPI | industrial-grade raw IMU if budget allows; ADIS is the "serious" tier |
+
+> **Why two IMUs?** Redundancy + diversity is itself a fusion topic, and the raw ICM stream is the substrate
+> for the analysis that matters. Run both; compare.
+
+### Magnetometer — dedicated, better than the BNO's
+| Part | Bus | Role |
+|---|---|---|
+| **RM3100** (PNI) | SPI/I²C | geomagnetic-grade, extremely low noise — the "I used a *real* magnetometer" part; ideal for a serious hard/soft-iron calibration writeup |
+| *(cheaper alt)* **MMC5983MA** | I²C | still excellent, ~⅓ the price |
+
+> The BNO's internal mag is mediocre and a steel car distorts it badly. A dedicated mag + **your own
+> hard/soft-iron calibration** (and cross-checking heading against GPS course) is rich, defensible analysis.
+
+### Environment
+| Part | Bus | Role |
+|---|---|---|
+| **BME280** *(have it)* | I²C `0x76` | temp / **pressure→altimetry & road grade** / humidity |
+| **DPS310** *(add, cheap)* | I²C | high-resolution barometer — a cleaner **vertical channel** for fusion than the BME's baro |
+
+### Position + time (the big estimation lever)
+| Part | Bus | Role |
+|---|---|---|
+| **u-blox ZED-F9P** | USB/UART/SPI | dual-band RTK; outputs **raw observables (RXM-RAWX)** → tightly-coupled GNSS-INS + cm-accuracy truth |
+| **Multi-band active GNSS antenna** | — | the F9P needs L1/L2; a good antenna is half the performance |
+| **PPS wired to a Pi GPIO** | GPIO | the **shared timebase** — discipline every sensor timestamp to it |
+
+> If the F9P's ~$180 stings for v1, the **NEO-M9N + PPS** still gives you PPS timing and clean fixes — but
+> plan the F9P upgrade; raw observables are the differentiator.
+
+### Vehicle bus
+| Part | Bus | Role |
+|---|---|---|
+| **MCP2518FD, isolated** (Waveshare 2-CH HAT or the chip) | SPI | CAN-FD + classic 500 kbit; **isolated** protects the Pi. Wheel speeds, steering, pedals, RPM via the Civic DBC. **Listen-only, always.** |
+
+### Power — supercap graceful shutdown (see the dedicated section below)
+| Part | Role |
+|---|---|
+| **Wide-input automotive buck 9–36 V → 5 V/5 A** | survives crank dips + load dumps; feeds the Pi |
+| **Supercapacitor bank** (e.g., 3× 10 F 2.7 V in series + balancing) | holds the 5 V rail 30–60 s after ignition-off |
+| **Supercap charge/backup controller** (LTC3350 / TPS61088-class, or an ideal-diode + current-limit) | inrush-limited charge, seamless backup handoff |
+| **ACC / ignition-sense** → Pi GPIO (divider + TVS/clamp) | tells the Pi "power is leaving" → trigger clean shutdown |
+| **Shutdown supervisor daemon** | watches ACC + power-good, `poweroff` on ignition-off before the caps drain |
+
+### Interconnect / board hygiene
+- **Qwiic / STEMMA-QT (JST-SH) connectors** for the I²C breakouts (BNO, mag, BME, DPS) — plug-in, no chip soldering, keeps it modular.
+- **I²C pull-ups** (sized for the slowed 50 kHz bus + cable length), **decoupling caps** at every module's supply, **series resistors / TVS** on the OBD and ACC lines.
+- **Test points** on power rails + each bus, **status LEDs** (power-good, PPS heartbeat), **mounting holes** to HAT spec, **keep-outs** for the Pi's connectors + Active Cooler.
+
+---
+
+## Later — leave headers/footprints/space for these
+
+| Part | Why it's worth it |
+|---|---|
+| **Geiger counter (SBM-20 tube)** | the **SIGNATURE** stream — background-radiation & **cosmic-ray-vs-altitude** map. Direct nuclear-engineering tie-in; genuinely novel citizen science |
+| **BME688** (gas/VOC/air-quality) | makes the environment stream matter *outside* the cabin — urban air-quality transects |
+| **PM2.5 particulate sensor** | pairs with BME688 for a real air-quality map |
+| **I²S MEMS mic (SPH0645)** | cabin/engine **acoustic** → knock, road-noise, vibration spectroscopy → predictive maintenance |
+| **Pi CSI camera (Camera 3)** | road/CV, lane/sign detection; footage local for sync (ROADMAP prefers a Pi-owned cam over the VIOFO's SD) |
+| **Battery-backed RTC (DS3231)** | wall-clock when GPS is cold (PPS is primary, RTC is the fallback) |
+| **Hall current sensor on the 5 V rail** | power/health telemetry — self-instrumentation |
+| **Thermocouples (MAX31855)** | engine-bay / brake temps — motorsport-grade thermal data |
+
+---
+
+## How the supercap graceful-shutdown works (the "power gate")
+
+Ignition-off yanks power mid-write → corrupts the card and kills any in-progress offload. The fix:
+
+```
+ car 12 V (ACC-switched) ──► automotive buck ──► 5 V rail ──► Pi 5
+        │                         ▲                 │
+        └─ ACC-sense ──► GPIO     │            supercap bank ──► holds 5 V ~30–60 s on loss
+           (divider+clamp)    charge/backup
+                              controller
+```
+
+1. Normal running: the buck powers the Pi and **trickle-charges the supercaps** (current-limited so inrush
+   doesn't trip the car's fuse).
+2. **Ignition-off:** the ACC-sense GPIO goes low → the **shutdown daemon** sees it and runs `poweroff`.
+3. The **supercaps hold the 5 V rail** through the ~15–30 s the Pi needs to finish its last sync + unmount
+   cleanly. Then it's down safely before the caps drain.
+
+**First-PCB advice on power:** the automotive input is the *harshest, most safety-relevant* part of this
+board (load dumps can hit 40 V+; reverse polarity; crank dips). For **v1, seriously consider an off-the-shelf
+supercap UPS module** (Juice4Halt-style, or a proven Pi supercap HAT) and just design the **ACC-sense +
+shutdown daemon** yourself. Integrate a custom charge/backup circuit in v2 once the rest is proven. Don't
+let power design block your first board.
+
+---
+
+## First-PCB guidelines (KiCad)
+
+- **Schematic first, layout second.** Get every net right on paper before you place a single footprint.
+- **Reuse known-good footprints.** Pull the breakouts' footprints from the vendor (SparkFun/Adafruit publish
+  KiCad libs). A wrong footprint is the #1 first-board killer — *verify every pad against the datasheet*.
+- **Socket, don't integrate (v1).** Through-hole headers + Qwiic = beginner-solderable and lets you swap a
+  bad module. Save bare-chip SMD for v2.
+- **Power & ground discipline:** a solid ground plane, a **decoupling cap next to every chip's supply**, star
+  the sensitive analog grounds (mag, IMU) away from switching noise (the buck, the SDR).
+- **Run DRC and ERC** until clean. Add **test points** and **silkscreen labels** on everything — future-you
+  debugging in a car footwell will thank you.
+- **Order from JLCPCB / PCBWay** (cheap, fast). Get the **HAT mechanical outline + mounting holes** exact,
+  and respect **keep-outs** for the Pi's ports and the Active Cooler.
+- **Design for the environment:** Texas heat + vibration. Rigid mounting (clean IMU data), thermal airflow,
+  strain-relief on every off-board cable (OBD, GNSS antenna, power).
+- **Iterate cheap.** Your first board *will* have a mistake. Order 5, expect a v1.1. That's normal.
+
+## What stays off the PCB
+- **SDR (RTL-SDR)** and the **GNSS antenna** stay as USB/coax modules — RF wants distance from the digital
+  noise and its own placement. The carrier just needs to not fight them.
