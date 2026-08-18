@@ -159,6 +159,44 @@ let power design block your first board.
   strain-relief on every off-board cable (OBD, GNSS antenna, power).
 - **Iterate cheap.** Your first board *will* have a mistake. Order 5, expect a v1.1. That's normal.
 
+## v1 pin map (net plan)
+
+**Design split:** the I²C bus is throttled to **50 kHz** for the BNO's clock-stretching, so it carries only
+the **low-rate** sensors; the **high-rate raw IMU** and **CAN** go on **SPI0** (two chip-selects). GNSS is
+on its own **UART** with a hardware **PPS** line to a GPIO — the shared timebase.
+
+| Bus / signal | Pi pin (GPIO) | Connects to |
+|---|---|---|
+| **I²C1 SDA** | 3 (GPIO2) | BNO08x `0x4B`, BME280 `0x76`, DPS310 `0x77`, RM3100 `0x20` (Qwiic chain) |
+| **I²C1 SCL** | 5 (GPIO3) | ” |
+| BNO08x INT | 7 (GPIO4) | BNO08x H_INTN |
+| BNO08x RST | 11 (GPIO17) | BNO08x NRST (HW reset — done in hardware here) |
+| **SPI0 MOSI** | 19 (GPIO10) | MCP2518FD SI + ICM-42688-P SDI |
+| **SPI0 MISO** | 21 (GPIO9) | MCP2518FD SO + ICM-42688-P SDO |
+| **SPI0 SCLK** | 23 (GPIO11) | ” |
+| SPI0 **CE0** | 24 (GPIO8) | MCP2518FD CS (CAN) |
+| CAN INT | 22 (GPIO25) | MCP2518FD INT |
+| SPI0 **CE1** | 26 (GPIO7) | ICM-42688-P CS (raw IMU) |
+| IMU INT | 36 (GPIO16) | ICM-42688-P INT1 |
+| **UART TXD** | 8 (GPIO14) | GNSS RX |
+| **UART RXD** | 10 (GPIO15) | GNSS TX |
+| **PPS** | 12 (GPIO18) | GNSS TIMEPULSE (`pps-gpio` overlay default) |
+| **ACC-sense** | 16 (GPIO23) | ignition/ACC line via divider + TVS clamp → shutdown daemon |
+| UPS power-good | 18 (GPIO24) | supercap module PG output |
+| ID_SD / ID_SC | 27 (GPIO0) / 28 (GPIO1) | HAT+ ID EEPROM (24C32) — optional |
+| **+5 V (fed by carrier)** | 2, 4 | supercap buck output powers the Pi through the header |
+| **+3.3 V** | 1, 17 | sensor supply |
+| GND | 6, 9, 14, 20, 25, 30, 34, 39 | common ground |
+
+**Free for later:** GPIO5/6/12/13/19/20/21/22/26 — e.g. a Geiger pulse on a GPIO interrupt; the camera is
+CSI (not GPIO). **Config implications:** enable UART + drop the serial console (for GNSS on GPIO14/15);
+`dtoverlay=pps-gpio,gpiopin=18`; `dtoverlay=mcp251xfd` on CE0; ICM via the `inv-icm42600` IIO driver (or
+userspace SPI) on CE1; keep `dtparam=i2c_arm_baudrate=50000`.
+
+> **Power caveat:** feeding 5 V into the header (pins 2/4) bypasses the Pi's USB-C input protection — fine
+> and common for supercap HATs, but put proper protection (fuse, TVS, ideal-diode, reverse-polarity) on the
+> carrier's input, because the car's 12 V is a hostile supply.
+
 ## What stays off the PCB
 - **SDR (RTL-SDR)** and the **GNSS antenna** stay as USB/coax modules — RF wants distance from the digital
   noise and its own placement. The carrier just needs to not fight them.
