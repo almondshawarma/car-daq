@@ -1,24 +1,39 @@
 #!/usr/bin/env bash
 # setup-ap.sh — bring up the "civic" guest Wi-Fi AP (NetworkManager shared mode).
 #
-# ⚠ DANGER: this reconfigures Wi-Fi. Run IN THE CAR with a keyboard/monitor on the Pi, or over the
-#   USB/iPhone tether — NOT over the Wi-Fi you're changing. Reversible with teardown.sh.
+# ⚠ This reconfigures Wi-Fi. Manage the Pi over the USB/iPhone tether (Tailscale rides over it),
+#   NOT over the Wi-Fi you're changing. In AP mode wlan0 has no uplink, so the tether becomes the
+#   Pi's sole internet path automatically — that's your "tether is #1" behaviour, for free.
 #
-# One radio = AP OR client, not both. Use a USB Wi-Fi dongle (AP_IFACE=wlan1) if you want the onboard
-# radio to keep an internet uplink at the same time.
+# SAFETY NET: set SAFE_REVERT_MIN to arm a systemd dead-man's switch that tears the AP back down
+#   after N minutes unless you cancel it — so even if every path drops, Wi-Fi comes back on its own.
+#     SAFE_REVERT_MIN=5 AP_PASS='8+chars' bash setup-ap.sh
+#     # once you've confirmed you still have access:  sudo systemctl stop civic-ap-revert.timer
+#
+# One radio = AP OR client. Onboard wlan0 as the AP means it can't also be a home-Wi-Fi client
+# (sync at home wants that) — so treat this as a "driving with passengers" toggle: teardown.sh at home.
 set -euo pipefail
 
 IFACE="${AP_IFACE:-wlan0}"
 SSID="${AP_SSID:-civic}"
 : "${AP_PASS:?set AP_PASS=<8+ character password>}"
 
+# Arm the dead-man's switch FIRST, so a bad flip auto-reverts.
+if [ -n "${SAFE_REVERT_MIN:-}" ]; then
+  sudo systemctl stop civic-ap-revert.timer 2>/dev/null || true
+  sudo systemd-run --on-active="${SAFE_REVERT_MIN}min" --unit=civic-ap-revert \
+    bash -c "nmcli connection down Hotspot; nmcli connection delete Hotspot; nmcli device connect $IFACE" >/dev/null
+  echo "Dead-man's switch armed: auto-revert in ${SAFE_REVERT_MIN} min."
+  echo "  CANCEL once you've confirmed access:  sudo systemctl stop civic-ap-revert.timer"
+fi
+
 echo "Bringing up AP '$SSID' on $IFACE …"
 nmcli device wifi hotspot ifname "$IFACE" ssid "$SSID" password "$AP_PASS"
 # NM 'hotspot' = ipv4.method shared → dnsmasq (DHCP + DNS + NAT) on 10.42.0.0/24, Pi at 10.42.0.1.
-# Keep autoconnect OFF so the Pi doesn't turn itself into an AP on every boot until you trust this.
+# autoconnect OFF so the Pi doesn't become an AP on every boot until you trust it.
 nmcli connection modify Hotspot connection.autoconnect no 2>/dev/null || true
 
 echo
-echo "AP '$SSID' is up. Pi is 10.42.0.1."
-echo "Guests: join Wi-Fi '$SSID' → open  http://10.42.0.1:8098/"
-echo "Verify they CANNOT open http://10.42.0.1/ (private hub) — that's what firewall.nft enforces."
+echo "AP '$SSID' up. Pi = 10.42.0.1."
+echo "Guests: join Wi-Fi '$SSID' → open  http://10.42.0.1:8098/   (fixed IP — QR-friendly)"
+echo "Verify guests CANNOT open http://10.42.0.1/ (private hub) — that's firewall.nft's job."

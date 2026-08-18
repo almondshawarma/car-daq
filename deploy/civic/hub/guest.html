@@ -14,20 +14,27 @@
 body{background:var(--bg);color:var(--white);font-family:var(--serif);padding:1.5rem 1.25rem 3rem;max-width:760px;margin:0 auto;-webkit-font-smoothing:antialiased}
 a{color:var(--amber);text-decoration:none}
 .glow{position:fixed;top:-20vh;left:50%;transform:translateX(-50%);width:90vw;height:40vh;background:radial-gradient(ellipse,rgba(232,140,42,.08),transparent 70%);pointer-events:none;z-index:0}
-header{position:relative;z-index:1;margin-bottom:1.25rem}
+header{position:relative;z-index:1;margin-bottom:1.1rem}
 .eyebrow{font-family:var(--mono);font-size:10px;letter-spacing:.22em;text-transform:uppercase;color:var(--amber);opacity:.85}
 h1{font-size:2rem;font-weight:600;margin:.3rem 0}
 .sub{color:var(--dim);font-size:.95rem;max-width:52ch}
-.sec{font-family:var(--mono);font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted);margin:1.6rem 0 .5rem;display:flex;justify-content:space-between;align-items:baseline;gap:.5rem}
+.sec{font-family:var(--mono);font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted);margin:1.5rem 0 .5rem;display:flex;justify-content:space-between;align-items:baseline;gap:.5rem}
 .speedwrap{display:flex;align-items:baseline;gap:.6rem;margin:.3rem 0 .2rem}
-.speed{font-family:var(--mono);font-size:3.6rem;font-weight:500;line-height:1;color:var(--amber)}
+.speed{font-family:var(--mono);font-size:3.4rem;font-weight:500;line-height:1;color:var(--amber)}
 .speed .u{font-size:.9rem;color:var(--dim);margin-left:.3rem}
 .fix{font-family:var(--mono);font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
 .fix.on{color:var(--teal)}
-#map{height:240px;border:1px solid var(--border);border-radius:3px;background:#0d0d14;margin:.5rem 0}
+#map{height:230px;border:1px solid var(--border);border-radius:3px;background:#0d0d14;margin:.5rem 0}
 .leaflet-tile{filter:brightness(.7) contrast(1.05) hue-rotate(180deg) invert(1)}
 .card{background:var(--bg2);border:1px solid var(--border);border-radius:3px;padding:1rem 1.1rem;position:relative;z-index:1}
 .card p{color:var(--dim);font-size:.9rem}
+.gwrap{display:flex;align-items:baseline;gap:.5rem}
+.gbig{font-family:var(--mono);font-size:2.6rem;color:var(--teal);line-height:1}
+.gbig .u{font-size:.8rem;color:var(--dim)}
+.mini{display:grid;grid-template-columns:repeat(auto-fit,minmax(80px,1fr));gap:.5rem;margin-top:.7rem}
+.m{background:var(--bg);border:1px solid var(--border);border-radius:3px;padding:.5rem .55rem}
+.m .k{font-family:var(--mono);font-size:8.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.m .v{font-family:var(--mono);font-size:1rem;color:var(--white);margin-top:.1rem}
 .modes{display:flex;gap:.45rem;flex-wrap:wrap;margin-top:.7rem}
 .mbtn{font-family:var(--mono);font-size:11px;color:var(--white);background:rgba(232,140,42,.10);border:1px solid var(--border);border-radius:3px;padding:.5rem .7rem;cursor:pointer;flex:1;min-width:78px}
 .mbtn.active{background:rgba(232,140,42,.22);border-color:var(--amber-b);color:var(--amber)}
@@ -37,14 +44,7 @@ h1{font-size:2rem;font-weight:600;margin:.3rem 0}
 .btn{font-family:var(--mono);font-size:12px;color:var(--white);background:rgba(232,140,42,.12);border:1px solid var(--amber-b);border-radius:3px;padding:.55rem .9rem;text-decoration:none;display:inline-block}
 .feed{background:var(--bg2);border:1px solid var(--border);border-radius:3px;max-height:170px;overflow:auto;font-family:var(--mono);font-size:11px;margin-top:.5rem}
 .frow{display:flex;gap:.6rem;padding:.35rem .7rem;border-bottom:1px solid var(--border)}
-.frow .m{color:var(--amber);min-width:110px}.frow .d{color:var(--dim);flex:1;word-break:break-word}
-.gwrap{display:flex;align-items:baseline;gap:.5rem}
-.gbig{font-family:var(--mono);font-size:2.6rem;color:var(--teal);line-height:1}
-.gbig .u{font-size:.8rem;color:var(--dim)}
-.mini{display:grid;grid-template-columns:repeat(auto-fit,minmax(88px,1fr));gap:.5rem;margin-top:.7rem}
-.m{background:var(--bg);border:1px solid var(--border);border-radius:3px;padding:.5rem .6rem}
-.m .k{font-family:var(--mono);font-size:9px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
-.m .v{font-family:var(--mono);font-size:1.05rem;color:var(--white);margin-top:.1rem}
+.frow .m2{color:var(--amber);min-width:110px}.frow .d{color:var(--dim);flex:1;word-break:break-word}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:.6rem;margin-top:.4rem}
 .stat{background:var(--bg2);border:1px solid var(--border);border-radius:3px;padding:.65rem .8rem}
 .stat .k{font-family:var(--mono);font-size:9px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
@@ -58,18 +58,22 @@ footer{position:relative;z-index:1;margin-top:2rem;font-family:var(--mono);font-
 <header>
   <span class="eyebrow">You're riding in an instrument</span>
   <h1>civic</h1>
-  <p class="sub">This car measures the world it drives through. Here's what it's sensing, live — help yourself.</p>
+  <p class="sub">Everything this car is sensing, right now, live. Poke around — it's all happening as you ride.</p>
 </header>
 
-<div class="sec"><span>Right now</span><span class="fix" id="fix">·</span></div>
+<div class="sec"><span>Position &amp; speed</span><span class="fix" id="fix">·</span></div>
 <div class="speedwrap"><span class="speed" id="speed">--</span><span class="u">km/h</span></div>
+<div class="mini" id="gpsmini"></div>
 <div id="map"></div>
 
-<div class="sec"><span>Motion</span><span class="muted" id="motionstate">·</span></div>
+<div class="sec"><span>Motion &amp; attitude</span><span class="muted" id="motionstate">·</span></div>
 <div class="card">
   <div class="gwrap"><span class="gbig" id="g">–</span><span class="u">g · how hard the car is moving</span></div>
   <div class="mini" id="motionmini"></div>
 </div>
+
+<div class="sec"><span>Cabin air</span></div>
+<div class="mini" id="envmini"></div>
 
 <div class="sec"><span>The radio</span><span class="muted" id="mode">·</span></div>
 <div class="card">
@@ -94,10 +98,12 @@ footer{position:relative;z-index:1;margin-top:2rem;font-family:var(--mono);font-
 <script>
 const H = `${location.protocol}//${location.hostname}`;
 const API = `${H}:8099`;
-let map, marker;
+let map, marker, trail, trailPts=[];
 function initMap(){ map=L.map('map',{attributionControl:false,zoomControl:true}).setView([30.6,-96.3],13);
-  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19}).addTo(map); }
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19}).addTo(map);
+  trail=L.polyline([],{color:'#E88C2A',weight:3,opacity:.7}).addTo(map); }
 const $=id=>document.getElementById(id);
+const cell=(k,u,v,d=2)=>`<div class="m"><div class="k">${k}</div><div class="v">${v==null?'–':(+v).toFixed(d)} ${u}</div></div>`;
 
 async function live(){
   try{
@@ -105,24 +111,37 @@ async function live(){
     const f=$('fix'); f.textContent=g.mode>=3?'GPS locked':g.mode===2?'2D fix':'finding satellites';
     f.className='fix '+(g.mode>=3?'on':'');
     $('speed').textContent=g.speed_kph!=null?g.speed_kph.toFixed(0):'--';
+    $('gpsmini').innerHTML=
+      cell('satellites','',g.sats_used!=null?`${g.sats_used}/${g.sats_seen}`:null,0).replace(' </','</')
+      + cell('accuracy (HDOP)','',g.hdop,2) + cell('altitude','m',g.alt_m,0) + cell('heading','°',g.track_deg,0);
     if(g.lat!=null&&g.lon!=null){ const ll=[g.lat,g.lon];
       if(!marker){marker=L.circleMarker(ll,{radius:8,color:'#E88C2A',fillColor:'#E88C2A',fillOpacity:.9}).addTo(map);map.setView(ll,15);}
-      else{marker.setLatLng(ll);map.panTo(ll);} }
+      else{marker.setLatLng(ll);map.panTo(ll);}
+      const last=trailPts[trailPts.length-1];
+      if(!last||Math.hypot(ll[0]-last[0],ll[1]-last[1])>0.00003){ trailPts.push(ll); if(trailPts.length>4000)trailPts.shift(); trail.setLatLngs(trailPts); }
+    }
   }catch(e){ $('fix').textContent='connecting…'; }
+}
+function euler(q){ // quaternion -> roll/pitch/yaw degrees
+  const {qi,qj,qk,qr}=q, R=180/Math.PI;
+  const roll=Math.atan2(2*(qr*qi+qj*qk),1-2*(qi*qi+qj*qj))*R;
+  const pitch=Math.asin(Math.max(-1,Math.min(1,2*(qr*qj-qk*qi))))*R;
+  const yaw=Math.atan2(2*(qr*qk+qi*qj),1-2*(qj*qj+qk*qk))*R;
+  return {roll,pitch,yaw};
 }
 async function motion(){
   try{
     const j=await (await fetch(`${API}/imu`,{cache:'no-store'})).json();
     if(!j.fresh||!j.imu){ $('motionstate').textContent='sensor warming up'; $('g').textContent='–'; $('motionmini').innerHTML=''; return; }
     $('motionstate').textContent='live';
-    const im=j.imu, env=j.env||{};
+    const im=j.imu;
     $('g').textContent=(im.amag!=null?im.amag:0).toFixed(2);
-    const cells=[];
-    if(im.lax!=null) cells.push(['x','g',im.lax],['y','g',im.lay],['z','g',im.laz]);
-    if(env.temp_c!=null) cells.push(['cabin','°C',env.temp_c]);
-    if(env.press_hpa!=null) cells.push(['pressure','hPa',env.press_hpa]);
-    if(env.hum_pct!=null) cells.push(['humidity','%',env.hum_pct]);
-    $('motionmini').innerHTML=cells.map(([k,u,v])=>`<div class="m"><div class="k">${k}</div><div class="v">${(+v).toFixed(u==='hPa'?0:2)} ${u}</div></div>`).join('');
+    let html = cell('fwd/back','g',im.lax) + cell('side','g',im.lay) + cell('up/down','g',im.laz);
+    if(im.qr!=null){ const e=euler(im); html += cell('roll','°',e.roll,0)+cell('pitch','°',e.pitch,0)+cell('heading','°',e.yaw,0); }
+    if(im.gz!=null){ html += cell('turn rate','',im.gz,2)+cell('rock','',im.gx,2)+cell('pitch rate','',im.gy,2); }
+    $('motionmini').innerHTML=html;
+    const env=j.env||{};
+    $('envmini').innerHTML = cell('temperature','°C',env.temp_c,1)+cell('pressure','hPa',env.press_hpa,0)+cell('humidity','%',env.hum_pct,0);
   }catch(e){ $('motionstate').textContent='—'; }
 }
 let mbusy=false;
@@ -147,7 +166,7 @@ async function radio(){
       feed.hidden=false;
       feed.innerHTML=[...seen.values()].slice(-25).reverse().map(d=>{
         const bits=Object.entries(d).filter(([k])=>!['time','mic','model','id','rssi','snr','noise','mod','freq','freq1','freq2'].includes(k)).map(([k,v])=>`${k}=${v}`).join(' ');
-        return `<div class="frow"><span class="m">${d.model||'?'}${d.id!=null?' ['+d.id+']':''}</span><span class="d">${bits}</span></div>`;
+        return `<div class="frow"><span class="m2">${d.model||'?'}${d.id!=null?' ['+d.id+']':''}</span><span class="d">${bits}</span></div>`;
       }).join('')||'<div class="frow"><span class="d">listening…</span></div>';
     } else { feed.hidden=true; }
   }catch(e){}
@@ -172,7 +191,7 @@ async function totals(){
   }catch(e){ $('stats').innerHTML='<div class="muted" style="padding:.5rem">no drives yet</div>'; }
 }
 initMap(); live(); motion(); radio(); totals();
-setInterval(live,1500); setInterval(motion,700); setInterval(radio,4000); setInterval(totals,30000);
+setInterval(live,1200); setInterval(motion,500); setInterval(radio,4000); setInterval(totals,30000);
 </script>
 </body>
 </html>
