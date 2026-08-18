@@ -34,6 +34,30 @@ case "${1:-status}" in
   gps)     timeout 5 gpspipe -w -n 15 2>/dev/null | grep -o '"class":"TPV".*' | tail -1 || echo "no TPV yet" ;;
   sensors) bash /home/amans/sensor-check.sh ;;
   can)     sudo ip link set can0 up type can bitrate 500000 listen-only on 2>/dev/null; echo "candump can0 (Ctrl-C to stop):"; candump can0 ;;
+  ap)
+    AP_DIR="$CIVIC_DIR/guest-ap"
+    case "${2:-status}" in
+      up)
+        [ -f "$AP_DIR/ap.pass" ] || { echo "no AP password set. run:  echo 'yourpass' > $AP_DIR/ap.pass"; exit 1; }
+        ( cd "$AP_DIR" \
+          && sudo docker compose -f docker-compose.guest.yml up -d \
+          && sudo nft -f firewall.nft \
+          && AP_PASS="$(cat ap.pass)" SAFE_REVERT_MIN="${REVERT:-5}" bash setup-ap.sh )
+        echo; echo "guests: join Wi-Fi 'civic' → http://10.42.0.1:8098/ .  confirm access, then:  civic ap keep" ;;
+      keep)  sudo systemctl stop civic-ap-revert.timer 2>/dev/null || true; echo "auto-revert cancelled — guest AP stays up." ;;
+      down)  ( cd "$AP_DIR" && bash teardown.sh ) ;;
+      status|*)
+        printf 'AP         : %s\n' "$(nmcli -t -f NAME connection show --active 2>/dev/null | grep -qi hotspot && echo 'up (civic)' || echo down)"
+        printf 'guest nginx: %s\n' "$(docker ps --format '{{.Names}}' 2>/dev/null | grep -q civic-guest && echo up || echo down)"
+        printf 'firewall   : %s\n' "$(sudo nft list table inet civic_guest >/dev/null 2>&1 && echo applied || echo none)"
+        printf 'revert armed: %s\n' "$(systemctl is-active civic-ap-revert.timer 2>/dev/null || echo no)" ;;
+    esac ;;
   reboot)  sudo reboot ;;
-  *) echo "usage: civic {status|up|restart|hub|control|logs|net|gps|sensors|can|reboot}" ;;
+  help|-h|--help)
+    echo "civic {status|up|restart|hub|control|logs|net|gps|sensors|can|ap|reboot}"
+    echo "  ap up    — bring up the passenger Wi-Fi 'civic' (arms a ${REVERT:-5}-min auto-revert safety)"
+    echo "  ap keep  — confirm it's working, cancel the auto-revert"
+    echo "  ap down  — take the AP down (rejoins home Wi-Fi)"
+    echo "  ap       — AP status" ;;
+  *) echo "usage: civic {status|up|restart|hub|control|logs|net|gps|sensors|can|ap|reboot}  ·  civic help" ;;
 esac

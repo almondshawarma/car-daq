@@ -6,7 +6,7 @@ services:
   guest:
     image: nginx:alpine
     container_name: civic-guest
-    restart: unless-stopped
+    restart: "no"          # ephemeral — does NOT survive a reboot (reboot = bail; re-run civic ap up)
     ports: ["8098:80"]
     volumes:
       - ../hub/guest.html:/usr/share/nginx/html/index.html:ro   # guest.html served as /

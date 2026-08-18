@@ -11,9 +11,14 @@ Turns `guest.html` from "the page we point passengers to" into **enforced**: pas
 can reach the guest view, the SDR, and the live read/mode endpoints — and **physically cannot** reach the
 private hub, drive history, or admin. Aman keeps full access over Tailscale, unchanged.
 
-> ⚠️ **This reconfigures Wi-Fi. Do it IN THE CAR with a keyboard + monitor on the Pi, or over the USB/
-> iPhone tether — never over the Wi-Fi you're about to change, or you'll lock yourself out.** Everything
-> here is reversible with `teardown.sh`. Nothing auto-starts on boot until you've confirmed it works.
+> ⚠️ **This reconfigures Wi-Fi.** Manage the Pi over the USB/iPhone tether (Tailscale rides over it),
+> not the Wi-Fi you're changing. **Three independent safety nets** mean a bad flip can't strand you:
+> 1. **Tether** — plug the phone in first; Tailscale stays reachable over it when Wi-Fi flips.
+> 2. **Dead-man's switch** — `civic ap up` arms a 5-min auto-revert (`SAFE_REVERT_MIN`); cancel with `civic ap keep`.
+> 3. **Reboot = bail** — the AP never survives a boot (`civic-ap-boot-safe.service` forces it down + rejoins
+>    home Wi-Fi). If all else fails, power-cycle and the Pi comes back on home Wi-Fi.
+
+Preferred interface is the CLI: **`civic ap up` / `civic ap keep` / `civic ap down` / `civic ap`** (status).
 
 ## How the enforcement works (the three pieces)
 

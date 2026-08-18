@@ -22,16 +22,16 @@ SSID="${AP_SSID:-civic}"
 if [ -n "${SAFE_REVERT_MIN:-}" ]; then
   sudo systemctl stop civic-ap-revert.timer 2>/dev/null || true
   sudo systemd-run --on-active="${SAFE_REVERT_MIN}min" --unit=civic-ap-revert \
-    bash -c "nmcli connection down Hotspot; nmcli connection delete Hotspot; nmcli device connect $IFACE" >/dev/null
+    bash -c "nmcli connection down Hotspot 2>/dev/null; nmcli connection delete Hotspot 2>/dev/null; nft delete table inet civic_guest 2>/dev/null; docker rm -f civic-guest 2>/dev/null; nmcli device connect $IFACE" >/dev/null
   echo "Dead-man's switch armed: auto-revert in ${SAFE_REVERT_MIN} min."
   echo "  CANCEL once you've confirmed access:  sudo systemctl stop civic-ap-revert.timer"
 fi
 
 echo "Bringing up AP '$SSID' on $IFACE …"
-nmcli device wifi hotspot ifname "$IFACE" ssid "$SSID" password "$AP_PASS"
+sudo nmcli device wifi hotspot ifname "$IFACE" ssid "$SSID" password "$AP_PASS"   # sudo: controlling networking needs root
 # NM 'hotspot' = ipv4.method shared → dnsmasq (DHCP + DNS + NAT) on 10.42.0.0/24, Pi at 10.42.0.1.
 # autoconnect OFF so the Pi doesn't become an AP on every boot until you trust it.
-nmcli connection modify Hotspot connection.autoconnect no 2>/dev/null || true
+sudo nmcli connection modify Hotspot connection.autoconnect no 2>/dev/null || true
 
 echo
 echo "AP '$SSID' up. Pi = 10.42.0.1."
