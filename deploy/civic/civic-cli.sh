@@ -10,7 +10,15 @@
 #   civic can             # bring up can0 listen-only + candump (once CAN hardware works)
 #   civic reboot
 CIVIC_DIR=/home/amans/civic
+AP_DIR="$CIVIC_DIR/guest-ap"
 dc(){ docker compose -f "$CIVIC_DIR/docker-compose.yml" --project-directory "$CIVIC_DIR" "$@"; }
+_ap_up(){  # $1 = auto-revert minutes ("" = none, stays up)
+  [ -f "$AP_DIR/ap.pass" ] || { echo "no AP password set. run:  civic ap pass <8+ char password>"; return 1; }
+  ( cd "$AP_DIR" \
+    && sudo docker compose -f docker-compose.guest.yml up -d \
+    && sudo nft -f firewall.nft \
+    && AP_PASS="$(cat ap.pass)" SAFE_REVERT_MIN="$1" bash setup-ap.sh )
+}
 
 case "${1:-status}" in
   status)
@@ -35,29 +43,31 @@ case "${1:-status}" in
   sensors) bash /home/amans/sensor-check.sh ;;
   can)     sudo ip link set can0 up type can bitrate 500000 listen-only on 2>/dev/null; echo "candump can0 (Ctrl-C to stop):"; candump can0 ;;
   ap)
-    AP_DIR="$CIVIC_DIR/guest-ap"
     case "${2:-status}" in
-      up)
-        [ -f "$AP_DIR/ap.pass" ] || { echo "no AP password set. run:  echo 'yourpass' > $AP_DIR/ap.pass"; exit 1; }
-        ( cd "$AP_DIR" \
-          && sudo docker compose -f docker-compose.guest.yml up -d \
-          && sudo nft -f firewall.nft \
-          && AP_PASS="$(cat ap.pass)" SAFE_REVERT_MIN="${REVERT:-5}" bash setup-ap.sh )
-        echo; echo "guests: join Wi-Fi 'civic' → http://10.42.0.1:8098/ .  confirm access, then:  civic ap keep" ;;
-      keep)  sudo systemctl stop civic-ap-revert.timer 2>/dev/null || true; echo "auto-revert cancelled — guest AP stays up." ;;
+      up)    _ap_up "" && echo "guest AP up → http://10.42.0.1:8098/  (stays up until 'civic ap down' or reboot)" ;;
+      test)  m=5; for a in "$@"; do [[ "$a" =~ ^[0-9]+$ ]] && m="$a"; done
+             _ap_up "$m" && echo "guest AP up with a ${m}-min auto-revert. happy? →  civic ap keep" ;;
+      keep)  sudo systemctl stop civic-ap-revert.timer 2>/dev/null || true; echo "auto-revert cancelled — AP stays up." ;;
       down)  ( cd "$AP_DIR" && bash teardown.sh ) ;;
+      pass)  newp="${3:-}"; { [ -n "$newp" ] && [ ${#newp} -ge 8 ]; } || { echo "usage: civic ap pass <8+ character password>"; exit 1; }
+             printf '%s\n' "$newp" > "$AP_DIR/ap.pass"; chmod 600 "$AP_DIR/ap.pass"; echo "AP password updated."
+             if nmcli -t -f NAME connection show --active 2>/dev/null | grep -qi hotspot; then
+               sudo nmcli connection modify Hotspot wifi-sec.psk "$newp" && sudo nmcli connection up Hotspot >/dev/null && echo "applied to the live AP — guests must rejoin."
+             fi ;;
       status|*)
-        printf 'AP         : %s\n' "$(nmcli -t -f NAME connection show --active 2>/dev/null | grep -qi hotspot && echo 'up (civic)' || echo down)"
-        printf 'guest nginx: %s\n' "$(docker ps --format '{{.Names}}' 2>/dev/null | grep -q civic-guest && echo up || echo down)"
-        printf 'firewall   : %s\n' "$(sudo nft list table inet civic_guest >/dev/null 2>&1 && echo applied || echo none)"
-        printf 'revert armed: %s\n' "$(systemctl is-active civic-ap-revert.timer 2>/dev/null || echo no)" ;;
+        printf 'AP          : %s\n' "$(nmcli -t -f NAME connection show --active 2>/dev/null | grep -qi hotspot && echo 'up (civic)' || echo down)"
+        printf 'guest nginx : %s\n' "$(docker ps --format '{{.Names}}' 2>/dev/null | grep -q civic-guest && echo up || echo down)"
+        printf 'firewall    : %s\n' "$(sudo nft list table inet civic_guest >/dev/null 2>&1 && echo applied || echo none)"
+        printf 'auto-revert : %s\n' "$(systemctl is-active --quiet civic-ap-revert.timer 2>/dev/null && echo armed || echo none)" ;;
     esac ;;
   reboot)  sudo reboot ;;
   help|-h|--help)
     echo "civic {status|up|restart|hub|control|logs|net|gps|sensors|can|ap|reboot}"
-    echo "  ap up    — bring up the passenger Wi-Fi 'civic' (arms a ${REVERT:-5}-min auto-revert safety)"
-    echo "  ap keep  — confirm it's working, cancel the auto-revert"
-    echo "  ap down  — take the AP down (rejoins home Wi-Fi)"
-    echo "  ap       — AP status" ;;
+    echo "  ap up          — raise the passenger Wi-Fi 'civic' (stays up)"
+    echo "  ap test [N]    — raise it with an N-min dead-man's-switch auto-revert (default 5)"
+    echo "  ap keep        — cancel the auto-revert (after 'ap test')"
+    echo "  ap pass <pw>   — set/update the AP password (8+ chars)"
+    echo "  ap down        — take the AP down (rejoins home Wi-Fi)"
+    echo "  ap             — AP status" ;;
   *) echo "usage: civic {status|up|restart|hub|control|logs|net|gps|sensors|can|ap|reboot}  ·  civic help" ;;
 esac

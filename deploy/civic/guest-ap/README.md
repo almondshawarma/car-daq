@@ -33,12 +33,13 @@ Preferred interface is the CLI: **`civic ap up` / `civic ap keep` / `civic ap do
 The single dongle showing precise history (`drives.html`, `gps.html`, the precise `aggregate.html`) all live
 on `:80`, which AP guests can't reach — so history stays private without changing those pages.
 
-## The one hardware caveat: one radio
+## Uplink while the AP is up — the tether just works
 
-The Pi's onboard Wi-Fi can be an AP **or** a client, not both. So either:
-- **AP-only while driving** (onboard `wlan0` = the "civic" AP; no internet uplink on that leg), or
-- **Add a ~$12 USB Wi-Fi dongle** → onboard radio hosts the AP, dongle uplinks to your phone hotspot
-  simultaneously. Set `AP_IFACE` to the dongle (`wlan1`) in that case.
+Onboard Wi-Fi can be an AP **or** a Wi-Fi client, not both — **but the USB/iPhone tether is *ethernet*
+(`eth1`) to the Pi, not Wi-Fi.** So with the tether you get **AP + internet uplink simultaneously**, no
+extra hardware: `wlan0` = the "civic" AP, `eth1` = uplink + management (Tailscale). (A ~$12 USB Wi-Fi
+dongle is only worth it if you'd rather uplink over a *Wi-Fi hotspot* than the USB cable.) At home,
+`civic ap down` frees `wlan0` to rejoin home Wi-Fi for syncing.
 
 ## Activate (in the car, with a fallback)
 
