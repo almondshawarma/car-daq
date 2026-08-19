@@ -19,7 +19,7 @@ DST="${CIVIC:-$HOME/civic}"
 [ -d "$SRC" ] || { echo "no $SRC — run this from a car-daq checkout"; exit 1; }
 [ -d "$DST" ] || { echo "no $DST — is this the car Pi?"; exit 1; }
 
-echo "[1/3] sync $SRC -> $DST (data + secrets preserved)"
+echo "[1/4] sync $SRC -> $DST (data + secrets preserved)"
 # No --delete: keeps runtime artifacts the repo doesn't carry. Excludes protect live state.
 rsync -a \
   --exclude 'data/' --exclude '*.pass' --exclude '__pycache__/' --exclude '*.pyc' \
