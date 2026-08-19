@@ -26,6 +26,7 @@ Thumbs.db
 desktop.ini
 .vscode/
 .idea/
+.claude/                   # local Claude Code settings/permissions — never publish
 *.swp
 
 # ── Proprietary design skin (tokens stay private; repo stays runnable on the ───

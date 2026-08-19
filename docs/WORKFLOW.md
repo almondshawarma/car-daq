@@ -120,7 +120,7 @@ in-car hub's **Drives** page (`:80` → Drives, served by the Pi):
 Then attach dashcam **front** video (matched by wall-clock — telemetry must exist first):
 
 ```bash
-export OBELISK=amans@SERVER_TAILSCALE_IP
+export OBELISK=user@100.x.y.z                   # your Obelisk (Tailscale user@host)
 ./scripts/upload-footage.sh d 2026_0818_2      # SD drive letter + optional filename prefix
 ```
 

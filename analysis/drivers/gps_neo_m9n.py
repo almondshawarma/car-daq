@@ -14,7 +14,7 @@ class NeoM9N(SensorDriver):
 
     def open(self):
         if self.sim:
-            self._lat, self._lon = 30.6, -96.3   # College Station, TX seed
+            self._lat, self._lon = 30.6, -96.3   # College Station, TX area (city-level sim seed)
             return
         # TODO(hardware): pyubx2/pynmea2 over serial.Serial(self.cfg["port"], baud) OR
         #   ublox I2C. Parse NAV-PVT / RMC+GGA -> lat/lon/alt/speed/heading/sats/hdop.

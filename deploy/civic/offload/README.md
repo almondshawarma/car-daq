@@ -15,7 +15,7 @@ Two independent flows, joined by **wall-clock time**:
 ## Quick path — one command (from WSL, repo root)
 
 ```bash
-export OBELISK=amans@SERVER_TAILSCALE_IP            # once per shell (or put in ~/.bashrc)
+export OBELISK=user@100.x.y.z                  # your Obelisk (once per shell, or ~/.bashrc)
 ./scripts/upload-footage.sh d 2026_0818_2     # SD drive letter + optional filename prefix
 ```
 

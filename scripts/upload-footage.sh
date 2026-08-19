@@ -2,7 +2,7 @@
 # upload-footage.sh — copy FRONT dashcam clips off the SD card and match them to trips on the
 # Obelisk, in one command. Run from WSL (the Obelisk SSH key lives there).
 #
-#   export OBELISK=user@host                 # e.g. amans@SERVER_TAILSCALE_IP  (add to ~/.bashrc)
+#   export OBELISK=user@host                 # e.g. user@100.x.y.z  (add to ~/.bashrc)
 #   ./scripts/upload-footage.sh <sd-letter> [name-prefix]
 #
 #     <sd-letter>   WSL/Windows drive letter of the SD card, e.g. d   (mounted if needed)
@@ -15,7 +15,7 @@
 # telemetry first (Drives page "-> Homelab", or offload/sync.sh). Non-matching clips are skipped.
 set -euo pipefail
 
-: "${OBELISK:?set OBELISK=user@host (your Obelisk), e.g. export OBELISK=amans@SERVER_TAILSCALE_IP}"
+: "${OBELISK:?set OBELISK=user@host (your Obelisk), e.g. export OBELISK=user@100.x.y.z}"
 LETTER="${1:?usage: upload-footage.sh <sd-letter> [name-prefix]   (e.g. d 2026_0818_2)}"
 PREFIX="${2:-}"
 TZ_DASH="${TZ_DASH:-America/Chicago}"     # the dashcam's local clock (its filenames -> UTC)
@@ -40,9 +40,10 @@ shopt -u nullglob
 [ "${#clips[@]}" -gt 0 ] || { echo "no front clips match '${PREFIX}*F.MP4' in $MOVIE"; exit 1; }
 echo "found ${#clips[@]} front clip(s), total $(du -ch "${clips[@]}" | tail -1 | cut -f1) — uploading to $OBELISK"
 
-# 3) make sure the Obelisk has ffmpeg + the (current) matcher, then copy, match, clean up
-ssh "$OBELISK" "command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null" \
-  || { echo "ffmpeg/ffprobe missing on the Obelisk — run:  ssh -t $OBELISK 'sudo apt install -y ffmpeg'"; exit 1; }
+# 3) make sure the Obelisk has Docker (ffmpeg runs in a container) + the current matcher, then
+#    copy, match, clean up
+ssh "$OBELISK" "command -v docker >/dev/null" \
+  || { echo "Docker missing on the Obelisk — the matcher transcodes via a container; install Docker there."; exit 1; }
 ssh "$OBELISK" "mkdir -p $INBOX"
 scp "$REPO/deploy/civic/offload/match_video.py" "$OBELISK:$MATCHER"
 scp "${clips[@]}" "$OBELISK:$INBOX/"
