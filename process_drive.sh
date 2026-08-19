@@ -12,7 +12,7 @@
 set -e
 ZIP="$1"; DCAM="$2"
 [ -z "$ZIP" ] && { echo "usage: $0 <phyphox.zip> [dashcam_dir]"; exit 1; }
-HOST="${HELIOS_HOST:-amans@SERVER_TAILSCALE_IP}"
+HOST="${HELIOS_HOST:?set HELIOS_HOST=user@host — your Obelisk/Tailscale address}"
 TRIPS="${HELIOS_TRIPS:-/mnt/data/helios/car/trips}"
 FFIMG="${HELIOS_FFMPEG_IMG:-jrottenberg/ffmpeg:latest}"
 HERE="$(cd "$(dirname "$0")" && pwd)"; cd "$HERE"
@@ -69,4 +69,4 @@ else
   echo "[5/5] (no originals to archive)"
 fi
 
-echo "done -> http://SERVER_TAILSCALE_IP:8096   (trip $SID)"
+echo "done -> the Trip Viewer on $HOST :8096   (trip $SID)"

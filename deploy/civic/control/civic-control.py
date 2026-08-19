@@ -25,10 +25,19 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 PORT      = 8099
 CIVIC_DIR = "/home/amans/civic"
 DRIVES    = "/home/amans/civic/data/drives"
+TRIPS     = "/home/amans/civic/data/trips"        # civic_to_trip.py output (Trip Viewer format)
 LIVE      = "/home/amans/civic/data/live.json"   # IMU+env snapshot the recorder publishes
 PROCESSOR = "/home/amans/civic/processor/process_drive.py"
 CONVERTER = "/home/amans/civic/offload/civic_to_trip.py"
 AGGREGATOR = "/home/amans/civic/aggregate/aggregate.py"
+# Site-specific values come from civic.env (EnvironmentFile on the systemd unit) — NOT hardcoded,
+# so the repo carries no personal addresses. See deploy/civic/civic.env.example.
+OBELISK         = os.environ.get("OBELISK", "")            # user@host of the homelab (empty -> push skipped)
+OBELISK_TRIPS   = os.environ.get("OBELISK_TRIPS", "/mnt/data/helios/car/trips")
+TRIP_VIEWER_URL = os.environ.get("CIVIC_TRIP_VIEWER_URL", "")   # Obelisk car-web URL the hub links to
+PUSH_USER       = os.environ.get("CIVIC_PUSH_USER", "amans")    # owns the SSH key + known_hosts for the push
+RUNUSER         = "/usr/sbin/runuser"    # abs path: this service runs as root, sbin isn't on its PATH
+_DRIVE_ID = re.compile(r"^[A-Za-z0-9T:_-]{1,64}$")   # recorder ids look like 20260818T222718Z
 AP_PASS_FILE = "/home/amans/civic/guest-ap/ap.pass"
 AP_SUBNET = "10.42.0."     # guests live here; never hand them the AP password
 COMPOSE   = ["docker", "compose", "-f", f"{CIVIC_DIR}/docker-compose.yml",
@@ -175,12 +184,67 @@ def list_drives():
     return {"drives": out}
 
 
+def _valid(drive_id):
+    return bool(_DRIVE_ID.match(drive_id or ""))
+
+
+def _jail(base, drive_id):
+    """Resolve base/drive_id, returning it only if it stays inside base (no ../ escape)."""
+    p = os.path.normpath(os.path.join(base, drive_id))
+    return p if p.startswith(os.path.abspath(base) + os.sep) else None
+
+
+def _is_recording(drive_id):
+    track = os.path.join(DRIVES, drive_id, "track.jsonl")
+    return os.path.exists(track) and (time.time() - os.path.getmtime(track) < 15)
+
+
 def process_drive(drive_id):
+    if not _valid(drive_id):
+        return 1, "invalid drive id"
     return sh(["python3", PROCESSOR, drive_id], 120)
 
 
 def convert_trip(drive_id):
-    return sh(["python3", CONVERTER, drive_id], 120)
+    """Build the Trip-Viewer trip locally, then push just that trip to the homelab
+    viewer on the Obelisk (Pi->Obelisk key auth is already set up)."""
+    if not _valid(drive_id):
+        return 1, "invalid drive id"
+    rc, out = sh(["python3", CONVERTER, drive_id], 120)
+    if rc != 0:
+        return rc, out
+    trip = _jail(TRIPS, drive_id)
+    if not trip or not os.path.isdir(trip):
+        return rc, out + "\n[push] no trip dir to push (too few GPS fixes?)"
+    if not OBELISK:
+        return rc, out + "\n[push] OBELISK not set in civic.env — trip built locally, not pushed"
+    push = ["rsync", "-az", "--mkpath", trip + "/", f"{OBELISK}:{OBELISK_TRIPS}/{drive_id}/"]
+    if os.geteuid() == 0:                          # systemd service is root; the key lives with PUSH_USER
+        push = [RUNUSER, "-u", PUSH_USER, "--"] + push
+    prc, pout = sh(push, 120)
+    out += "\n[push] " + ("ok -> homelab viewer" if prc == 0 else "FAILED (drive kept local):\n" + pout)
+    return prc, out
+
+
+def delete_drive(drive_id):
+    """Remove a raw drive and its locally-derived trip from the Pi (path-jailed).
+    Refuses an actively-recording drive. Obelisk copies (if already pushed) are untouched."""
+    if not _valid(drive_id):
+        return 1, "invalid drive id"
+    if _is_recording(drive_id):
+        return 1, "drive is recording — stop the recorder first"
+    removed = []
+    for base in (DRIVES, TRIPS):
+        p = _jail(base, drive_id)
+        if p is None:
+            return 1, "path escape refused"
+        if os.path.isdir(p):
+            try:
+                shutil.rmtree(p)
+                removed.append(p)
+            except OSError as e:
+                return 1, f"rmtree {p}: {e}"
+    return 0, "removed: " + (", ".join(removed) if removed else "nothing to remove")
 
 
 def aggregate():
@@ -355,6 +419,9 @@ class H(BaseHTTPRequestHandler):
             self._send(200, list_drives())
         elif self.path == "/ap":
             self._send(200, ap_info(self.client_address[0]))
+        elif self.path == "/config":
+            # site config the hub needs (kept out of git; sourced from civic.env)
+            self._send(200, {"trip_viewer_url": TRIP_VIEWER_URL})
         else:
             self._send(404, {"error": "not found"})
 
@@ -373,6 +440,10 @@ class H(BaseHTTPRequestHandler):
         elif self.path.startswith("/convert/"):
             drive = self.path.rsplit("/", 1)[-1]
             rc, out = convert_trip(drive)
+            self._send(200 if rc == 0 else 500, {"ok": rc == 0, "output": out[-800:]})
+        elif self.path.startswith("/delete/"):
+            drive = self.path.rsplit("/", 1)[-1]
+            rc, out = delete_drive(drive)
             self._send(200 if rc == 0 else 500, {"ok": rc == 0, "output": out[-800:]})
         elif self.path == "/aggregate":
             rc, out = aggregate()

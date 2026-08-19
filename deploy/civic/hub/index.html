@@ -136,7 +136,7 @@ const svc = [
    desc:'Browser SDR — waterfall + tune & listen across FM, airband, and more. Multi-user.'},
   {id:'adsb', label:'Aircraft · mode', title:'ADS-B', port:8080, live:true,
    desc:'Planes overhead on a live map (dump1090). Run <code>civic-mode adsb</code> — offline until you switch the dongle.'},
-  {id:'trip', label:'Playback · Obelisk', title:'Trip Viewer', url:'http://SERVER_TAILSCALE_IP:8096', live:true,
+  {id:'trip', label:'Playback · Obelisk', title:'Trip Viewer', cfg:true, live:true,
    desc:'Replay a past drive — GPS track, g-force telemetry, and dashcam, time-synced. Hosted on the Obelisk.'},
   {id:'gps',  label:'Position · telemetry', title:'GPS & Sensors', url:'/gps.html', live:true,
    desc:'Live map, speed, satellites & 433 feed from the working GPS — g-force/CAN join once the sensors are wired.'},
@@ -148,7 +148,8 @@ const svc = [
 const grid = document.getElementById('grid');
 svc.forEach(s=>{
   const href = s.url || (s.live && s.port ? `${H()}:${s.port}` : null);
-  const el = document.createElement(href?'a':'div');
+  const el = document.createElement((href||s.cfg)?'a':'div');   // cfg tiles get their href from /config
+  el.id = 'tile-'+s.id;
   el.className = 'tile ' + (s.live?'live':'soon');
   if(href) el.href = href;
   el.innerHTML =
@@ -157,9 +158,16 @@ svc.forEach(s=>{
            :`<span class="st"><span class="dot"></span>soon</span>`)+`</div>`+
     `<div class="t-title">${s.title}</div><div class="t-desc">${s.desc}</div>`+
     `<div class="t-foot"><span>${s.live?'open &rarr;':'not yet'}</span>`+
-    `<span class="port">${s.url?'obelisk &nearr;':(s.port?':'+s.port:'')}</span></div>`;
+    `<span class="port">${(s.url||s.cfg)?'obelisk &nearr;':(s.port?':'+s.port:'')}</span></div>`;
   grid.appendChild(el);
 });
+// Obelisk-hosted URLs (Trip Viewer) come from control's /config, kept out of git (civic.env).
+fetch(`${location.protocol}//${location.hostname}:8099/config`,{cache:'no-store'})
+  .then(r=>r.json()).then(c=>{
+    if(!c.trip_viewer_url) return;
+    const s=svc.find(x=>x.id==='trip'), t=document.getElementById('tile-trip');
+    if(s){ s.url=c.trip_viewer_url; } if(t){ t.href=c.trip_viewer_url; if(s) ping(s); }
+  }).catch(()=>{});
 // reachability ping (opaque resolve = up)
 async function ping(s){
   if(!s.live) return;

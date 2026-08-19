@@ -11,7 +11,7 @@ Two independent flows, joined by **wall-clock time**:
 - **Telemetry** (GPS track, decodes) uploads from the Pi via `sync.sh` → becomes a Trip Viewer trip.
 - **Video** is uploaded whenever, by hand, from the dashcam SD — matched to the right trip by timestamp.
 
-## Fixed locations on the Obelisk (`amans@SERVER_TAILSCALE_IP`)
+## Fixed locations on the Obelisk (`$OBELISK`)
 
 | Path | What |
 |---|---|
@@ -26,10 +26,10 @@ Two independent flows, joined by **wall-clock time**:
 
 ```bash
 cd "/mnt/c/Users/amans/OneDrive/Documents/Projects/Car DAQ/car-daq"
-ssh amans@SERVER_TAILSCALE_IP 'mkdir -p /mnt/data/helios/car/video-inbox && which ffmpeg ffprobe'
-scp deploy/civic/offload/match_video.py amans@SERVER_TAILSCALE_IP:/mnt/data/helios/car/match_video.py
+ssh $OBELISK 'mkdir -p /mnt/data/helios/car/video-inbox && which ffmpeg ffprobe'
+scp deploy/civic/offload/match_video.py $OBELISK:/mnt/data/helios/car/match_video.py
 ```
-If `ffmpeg`/`ffprobe` aren't found: `ssh amans@SERVER_TAILSCALE_IP 'sudo apt install -y ffmpeg'`.
+If `ffmpeg`/`ffprobe` aren't found: `ssh $OBELISK 'sudo apt install -y ffmpeg'`.
 
 ## Each time you upload video (from ThinkPad WSL, SD card in the reader = `E:` here)
 
@@ -38,13 +38,13 @@ If `ffmpeg`/`ffprobe` aren't found: `ssh amans@SERVER_TAILSCALE_IP 'sudo apt ins
 ls /mnt/e/DCIM/Movie/
 
 # 2. copy them to the Obelisk inbox
-scp /mnt/e/DCIM/Movie/*.MP4 amans@SERVER_TAILSCALE_IP:/mnt/data/helios/car/video-inbox/
+scp /mnt/e/DCIM/Movie/*.MP4 $OBELISK:/mnt/data/helios/car/video-inbox/
 
 # 3. match + transcode 480p proxies (TZ = the dashcam's clock, so times line up; DST-aware)
-ssh amans@SERVER_TAILSCALE_IP "TZ='America/Chicago' python3 /mnt/data/helios/car/match_video.py /mnt/data/helios/car/video-inbox"
+ssh $OBELISK "TZ='America/Chicago' python3 /mnt/data/helios/car/match_video.py /mnt/data/helios/car/video-inbox"
 
 # 4. (optional) empty the inbox once matched
-ssh amans@SERVER_TAILSCALE_IP 'rm -f /mnt/data/helios/car/video-inbox/*.MP4'
+ssh $OBELISK 'rm -f /mnt/data/helios/car/video-inbox/*.MP4'
 ```
 
 Each clip is matched to the trip whose `gps.csv` time window overlaps it, transcoded into

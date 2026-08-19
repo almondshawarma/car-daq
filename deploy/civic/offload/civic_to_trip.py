@@ -6,8 +6,9 @@ Writes TRIPS/<drive_id>/{gps.csv, imu.csv, session.json} in the format car-web s
 matches by wall-clock. Video is intentionally NOT required — with no video_manifest.json
 the viewer shows "footage pending" and time-syncs footage matched by match_video.py.
 
-Until the IMU is wired, imu.csv is emitted at the GPS timestamps with zeroed accel/gyro
-(flat g-traces = "no IMU yet"); the map + speed work fully.
+imu.csv carries the recorder's real accel + gyro from imu.jsonl (accel in m/s^2, gravity
+included, sensor frame — vehicle-frame mount rotation is a follow-up). Drives with no IMU
+log fall back to zeroed traces at the GPS timestamps; the map + speed still work fully.
 
 Usage:  civic_to_trip.py [<drive_id>|latest]
 Env:    CIVIC_DRIVES (default ~/civic/data/drives), CIVIC_TRIPS (default ~/civic/data/trips)
@@ -19,6 +20,7 @@ utc = lambda e: datetime.fromtimestamp(e, timezone.utc).isoformat().replace("+00
 
 DRIVES = os.environ.get("CIVIC_DRIVES", "/home/amans/civic/data/drives")
 TRIPS = os.environ.get("CIVIC_TRIPS", "/home/amans/civic/data/trips")
+G = 9.80665     # m/s^2 per g — the recorder logs accel in g; the viewer (like the phyphox path) wants m/s^2
 
 
 def epoch(s):
@@ -59,6 +61,30 @@ def load_track(drive_dir):
     return out
 
 
+def load_imu(drive_dir):
+    """Per-sample IMU the recorder logged (bno08x_imu.py schema: accel ax/ay/az and gyro
+    gx/gy/gz, plus gravity-removed lax/lay/laz). Returns [(t_epoch, row), ...] sorted by time.
+    Absent (older drives, or IMU not wired) -> []."""
+    rows = []
+    try:
+        with open(os.path.join(drive_dir, "imu.jsonl")) as f:
+            for line in f:
+                line = line.strip()
+                if not line.startswith("{"):
+                    continue
+                try:
+                    r = json.loads(line)
+                except ValueError:
+                    continue
+                t = epoch(r.get("t"))
+                if t is not None:
+                    rows.append((t, r))
+    except OSError:
+        return []
+    rows.sort(key=lambda x: x[0])
+    return rows
+
+
 def convert(drive_id):
     dd = os.path.join(DRIVES, drive_id)
     fixes = load_track(dd)
@@ -68,19 +94,35 @@ def convert(drive_id):
     os.makedirs(trip, exist_ok=True)
 
     dist = 0.0; speeds = []
-    with open(os.path.join(trip, "gps.csv"), "w", newline="") as g, \
-         open(os.path.join(trip, "imu.csv"), "w", newline="") as m:
+    with open(os.path.join(trip, "gps.csv"), "w", newline="") as g:
         gw = csv.writer(g); gw.writerow(["ts", "lat", "lon", "speed_kph"])
-        mw = csv.writer(m); mw.writerow(["ts", "ax", "ay", "az", "gz"])
         prev = None
         for t, r in fixes:
             spd = r.get("speed_kph") or 0.0
             speeds.append(spd)
             gw.writerow([f"{t:.3f}", r["lat"], r["lon"], spd])
-            mw.writerow([f"{t:.3f}", 0, 0, 0, 0])            # no IMU yet -> zeros
             if prev:
                 dist += haversine((prev["lat"], prev["lon"]), (r["lat"], r["lon"]))
             prev = r
+
+    # IMU: emit the recorder's real accel/gyro (accel in m/s^2, gravity included, to match
+    # the phyphox path). Axes are the SENSOR frame — vehicle-frame mount rotation is a
+    # follow-up (see CLAUDE.md backlog); until then long/lat may be swapped but the g's are real.
+    imu = load_imu(dd)
+    peak_g = 0.0
+    with open(os.path.join(trip, "imu.csv"), "w", newline="") as m:
+        mw = csv.writer(m); mw.writerow(["ts", "ax", "ay", "az", "gx", "gy", "gz"])
+        if imu:
+            for t, r in imu:
+                ax = (r.get("ax") or 0.0) * G; ay = (r.get("ay") or 0.0) * G; az = (r.get("az") or 0.0) * G
+                gx = r.get("gx") or 0.0; gy = r.get("gy") or 0.0; gz = r.get("gz") or 0.0
+                mw.writerow([f"{t:.3f}", f"{ax:.4f}", f"{ay:.4f}", f"{az:.4f}", gx, gy, gz])
+                lh = math.hypot(r.get("lax") or 0.0, r.get("lay") or 0.0)   # horizontal g, gravity-removed
+                if lh > peak_g:
+                    peak_g = lh
+        else:                                                # older drive / no IMU -> flat traces at GPS times
+            for t, r in fixes:
+                mw.writerow([f"{t:.3f}", 0, 0, 0, 0, 0, 0])
 
     session = {
         "drive_id": drive_id,
@@ -89,7 +131,9 @@ def convert(drive_id):
         "duration_s": round(fixes[-1][0] - fixes[0][0]),
         "distance_km": round(dist / 1000, 3),
         "max_speed_kph": round(max(speeds), 1) if speeds else 0,
-        "harsh_brake_events": 0,          # populated once the IMU is wired
+        "imu_samples": len(imu),
+        "peak_accel_g": round(peak_g, 3),   # peak horizontal g (gravity-removed, orientation-robust)
+        "harsh_brake_events": 0,            # split needs vehicle-frame mount rotation (backlog)
         "harsh_corner_events": 0,
         "source": "civic-recorder",
     }

@@ -19,7 +19,7 @@ Location together) and, optionally, the **VIOFO dashcam** footage.
    ```bash
    ./process_drive.sh "My Drive.zip" /path/to/dashcam_folder
    ```
-   …and open **http://SERVER_TAILSCALE_IP:8096**.
+   …and open **http://<obelisk>:8096**.
 
 ### What `process_drive.sh` does
 | step | action | tool |

@@ -25,7 +25,18 @@ h1{font-size:1.7rem;font-weight:600}.back{font-family:var(--mono);font-size:11px
 .act{display:flex;gap:.5rem;margin-top:.7rem;flex-wrap:wrap}
 .btn{font-family:var(--mono);font-size:11px;color:var(--white);background:rgba(232,140,42,.10);border:1px solid var(--border);border-radius:3px;padding:.45rem .8rem;cursor:pointer;text-decoration:none;display:inline-block}
 .btn:hover{border-color:var(--amber-b)}.btn:disabled{opacity:.5;cursor:wait}
+.btn.del{color:#e0555f;background:rgba(224,85,95,.08);margin-left:auto}
+.btn.del:hover{border-color:rgba(224,85,95,.5)}
 .hint{font-family:var(--mono);font-size:11px;color:var(--muted);padding:1rem 0}
+.modal{position:fixed;inset:0;background:rgba(5,5,8,.72);display:none;align-items:center;justify-content:center;padding:1.25rem;z-index:50}
+.modal.show{display:flex}
+.card{background:var(--bg2);border:1px solid var(--amber-b);border-radius:4px;padding:1.25rem;max-width:400px;width:100%}
+.card h2{font-size:1.1rem;font-weight:600;margin-bottom:.6rem}
+.card p{font-family:var(--mono);font-size:11px;color:var(--dim);line-height:1.6;margin-bottom:.3rem}
+.card .id{color:var(--amber)}
+.mact{display:flex;gap:.6rem;margin-top:1.1rem;justify-content:flex-end}
+.btn.danger{color:#fff;background:rgba(224,85,95,.85);border-color:rgba(224,85,95,.85)}
+.btn.danger:hover{background:#e0555f}
 </style>
 </head>
 <body>
@@ -34,6 +45,18 @@ h1{font-size:1.7rem;font-weight:600}.back{font-family:var(--mono);font-size:11px
   <a class="back" href="/">&larr; hub</a>
 </div>
 <div id="list"><div class="hint">Loading…</div></div>
+
+<div class="modal" id="modal">
+  <div class="card">
+    <h2>Delete drive?</h2>
+    <p>This permanently removes <span class="id" id="mid"></span> and its local trip <b>from the Pi</b>.</p>
+    <p>Any copy already pushed to the homelab viewer is left in place.</p>
+    <div class="mact">
+      <button class="btn" id="mcancel">Cancel</button>
+      <button class="btn danger" id="mdelete">Delete</button>
+    </div>
+  </div>
+</div>
 
 <script>
 const API = `${location.protocol}//${location.hostname}:8099`;
@@ -56,8 +79,27 @@ function card(d){
   const view = d.processed ? `<a class="btn" href="/drives/${d.drive_id}/drive.html">View map &rarr;</a>` : '';
   return `<div class="drive"><div class="dh"><span class="did">${d.drive_id}</span>${status}</div>
     ${stats}<div class="act"><button class="btn" data-proc="${d.drive_id}">Process</button>`+
-    `<button class="btn" data-conv="${d.drive_id}">&rarr; Trip</button>${view}</div></div>`;
+    `<button class="btn" data-conv="${d.drive_id}">&rarr; Homelab</button>${view}`+
+    `<button class="btn del" data-del="${d.drive_id}">Delete</button></div></div>`;
 }
+
+const modal = document.getElementById('modal');
+const mid = document.getElementById('mid');
+let pendingDel = null;
+function askDelete(id){ pendingDel = id; mid.textContent = id; modal.classList.add('show'); }
+function closeModal(){ modal.classList.remove('show'); pendingDel = null; }
+document.getElementById('mcancel').onclick = closeModal;
+modal.onclick = e => { if(e.target === modal) closeModal(); };
+document.getElementById('mdelete').onclick = async () => {
+  if(!pendingDel) return;
+  const id = pendingDel, btn = document.getElementById('mdelete');
+  btn.disabled = true; btn.textContent = 'Deleting…';
+  try{ const r = await fetch(`${API}/delete/${id}`,{method:'POST'}).then(r=>r.json());
+       if(!r.ok) alert('Delete failed: ' + (r.output||'')); }
+  catch(e){ alert('Delete failed: control offline'); }
+  btn.disabled = false; btn.textContent = 'Delete';
+  closeModal(); load();
+};
 
 async function load(){
   try{
@@ -75,10 +117,13 @@ async function load(){
       load();
     });
     list.querySelectorAll('button[data-conv]').forEach(b=>b.onclick=async()=>{
-      b.disabled=true; b.textContent='→ Trip…';
-      try{ await fetch(`${API}/convert/${b.dataset.conv}`,{method:'POST'}); }catch(e){}
-      b.textContent='→ Trip ✓'; setTimeout(()=>{b.disabled=false;b.textContent='→ Trip';},1600);
+      b.disabled=true; b.textContent='→ Homelab…';
+      let ok=false;
+      try{ const r=await fetch(`${API}/convert/${b.dataset.conv}`,{method:'POST'}).then(r=>r.json()); ok=r.ok; }catch(e){}
+      b.textContent = ok ? '→ Homelab ✓' : '→ Homelab ✗';
+      setTimeout(()=>{b.disabled=false;b.textContent='→ Homelab';},1800);
     });
+    list.querySelectorAll('button[data-del]').forEach(b=>b.onclick=()=>askDelete(b.dataset.del));
   }catch(e){ list.innerHTML='<div class="hint">control offline (:8099)</div>'; }
 }
 load(); setInterval(load, 8000);
