@@ -10,7 +10,7 @@ A "drive" = one service start (≈ one power-on with the car). Files are append-
 JSONL so a hard power-cut at ignition-off can lose at most the last line.
 This is the raw fuel for geolocation, RF maps, and the TPMS census.
 """
-import json, os, socket, subprocess, threading, time
+import json, os, socket, statistics, subprocess, threading, time
 from datetime import datetime, timezone
 
 try:
@@ -27,6 +27,11 @@ LIVE = "/home/amans/civic/data/live.json"     # latest IMU+env snapshot for the 
 RTL_NAMES = ["civic-tpms", "civic-rtl433"]    # whichever decode mode is active
 SBS_ADDR = ("127.0.0.1", 30003)               # dump1090/readsb SBS BaseStation stream (ADS-B mode)
 ADSB_MIN_S = 10.0                             # at most one record per aircraft per this many seconds
+SWEEP_CSV = "/home/amans/civic/data/sweep-live.csv"   # rtl_power writes here in sweep mode
+SWEEP_UNIT = "civic-sweep"
+SWEEP_F0, SWEEP_F1, SWEEP_NB = 24.0, 470.0, 24        # compress each full sweep into 24 coarse MHz bands
+SWEEP_EDGES = [SWEEP_F0 + i * (SWEEP_F1 - SWEEP_F0) / SWEEP_NB for i in range(SWEEP_NB + 1)]
+SWEEP_EMIT_MAX = 30.0                                  # emit at least this often, even mid-pass (safety)
 GPS_PERIOD = 1.0
 IMU_HZ = 50.0                                  # accel/gyro sample rate (braking/cornering g's)
 ENV_PERIOD = 1.0                              # BME280 temp/pressure/humidity
@@ -40,6 +45,7 @@ DECODES = os.path.join(drive_dir, "decodes.jsonl")
 IMU = os.path.join(drive_dir, "imu.jsonl")
 ENV = os.path.join(drive_dir, "env.jsonl")
 ADSB = os.path.join(drive_dir, "adsb.jsonl")
+SWEEP = os.path.join(drive_dir, "sweep.jsonl")
 
 _last = {"lat": None, "lon": None, "speed_kph": None, "mode": 0}
 _live = {"imu": None, "env": None}            # newest reads, published to LIVE for the hub
@@ -209,6 +215,70 @@ def adsb_loop():
         time.sleep(2)
 
 
+def sweep_active():
+    rc, _ = sh(["/usr/bin/systemctl", "is-active", "--quiet", SWEEP_UNIT], 5)
+    return rc == 0
+
+
+def _emit_sweep(out, bands):
+    """Write one GPS-tagged spectrum snapshot: median dB per coarse band."""
+    db = [round(statistics.median(v), 1) if v else None for v in bands]
+    with _lock:
+        gps = {k: _last.get(k) for k in ("lat", "lon", "speed_kph", "mode")}
+    out.write(json.dumps({"t": now_iso(), "edges_mhz": [round(e, 1) for e in SWEEP_EDGES],
+                          "db": db, "_gps": gps}) + "\n")
+    out.flush()
+
+
+def sweep_loop():
+    """Broadband RF survey: tail rtl_power's rolling CSV whenever sweep mode is active, group rows
+    into full sweeps (one per timestamp), compress each to coarse MHz bands, GPS-tag -> sweep.jsonl.
+    Idles/resets when the mode isn't active (guest switched away) — records whatever is running."""
+    step0 = SWEEP_EDGES[1] - SWEEP_EDGES[0]
+    fresh = lambda: [[] for _ in range(SWEEP_NB)]
+    pos, cur_ts, bands, t_emit = 0, None, fresh(), time.time()
+    while True:
+        if not sweep_active():
+            time.sleep(3); pos, cur_ts, bands, t_emit = 0, None, fresh(), time.time(); continue
+        try:
+            sz = os.path.getsize(SWEEP_CSV)
+        except OSError:
+            time.sleep(2); continue
+        if sz < pos:                                  # rtl_power truncated -> new sweep session
+            pos, cur_ts, bands = 0, None, fresh()
+        if sz <= pos:
+            time.sleep(2); continue
+        with open(SWEEP_CSV) as cf:
+            cf.seek(pos); lines = cf.readlines(); pos = cf.tell()
+        with open(SWEEP, "a") as out:
+            for line in lines:
+                p = line.split(",")
+                if len(p) < 7:
+                    continue
+                ts = p[0].strip() + " " + p[1].strip()
+                if cur_ts is not None and ts != cur_ts and any(bands):   # pass boundary -> emit
+                    _emit_sweep(out, bands); bands, t_emit = fresh(), time.time()
+                cur_ts = ts
+                try:
+                    lo, step = float(p[2]), float(p[4])
+                except ValueError:
+                    continue
+                for i, v in enumerate(p[6:]):
+                    v = v.strip()
+                    if not v:
+                        continue
+                    try:
+                        db = float(v)
+                    except ValueError:
+                        continue
+                    bi = int(((lo + i * step) / 1e6 - SWEEP_F0) / step0)
+                    if 0 <= bi < SWEEP_NB:
+                        bands[bi].append(db)
+            if any(bands) and time.time() - t_emit > SWEEP_EMIT_MAX:      # safety: never go silent
+                _emit_sweep(out, bands); bands, t_emit = fresh(), time.time()
+        time.sleep(4)
+
+
 def imu_loop(imu):
     period = 1.0 / IMU_HZ
     every = max(1, int(IMU_HZ // 5))           # publish live + flush at ~5 Hz
@@ -278,5 +348,6 @@ if __name__ == "__main__":
 
     threading.Thread(target=gps_loop, daemon=True).start()
     threading.Thread(target=adsb_loop, daemon=True).start()
-    print("ADS-B (1090) logging active whenever the dongle is in adsb mode -> adsb.jsonl", flush=True)
+    threading.Thread(target=sweep_loop, daemon=True).start()
+    print("ADS-B -> adsb.jsonl (adsb mode); RF sweep -> sweep.jsonl (sweep mode)", flush=True)
     decode_loop()

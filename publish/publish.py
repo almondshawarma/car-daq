@@ -18,7 +18,7 @@ Outputs (to out_dir): tracks.geojson (cell centers + distinct-drive count),
 
 Usage:  publish.py [config.json]     (defaults to ./config.json; copy config.example.json)
 """
-import json, math, os, sys, time
+import json, math, os, statistics, sys, time
 from datetime import datetime, timezone
 
 
@@ -104,6 +104,8 @@ def main():
     cen = {"ids": set(), "by_model": {}, "by_band": {"315": set(), "433": set(), "other": set()}, "psi": []}
     # ADS-B census accumulators (aircraft transponders are public; aggregate counts)
     adsb = {"hex": set(), "alt": [], "flights": set(), "ops": {}}
+    # RF sweep accumulators — spectral (dB per band) + spatial (mean power per road cell)
+    rf = {"edges": None, "bands": {}, "cell": {}}
     for did in sorted(os.listdir(drives_dir)):
         dd = os.path.join(drives_dir, did)
         if not os.path.isdir(dd):
@@ -155,6 +157,20 @@ def main():
                 op = fl[:3].upper()
                 if op.isalpha():                       # 3-letter ICAO airline code (skips N-number GA)
                     adsb["ops"].setdefault(op, set()).add(h)
+
+        # RF sweep — spectral (dB per band) + spatial (mean band power per road cell, GPS-tagged)
+        for s in load_jsonl(os.path.join(dd, "sweep.jsonl")):
+            db = s.get("db") or []
+            if rf["edges"] is None and s.get("edges_mhz"):
+                rf["edges"] = s["edges_mhz"]
+            vals = [x for x in db if isinstance(x, (int, float))]
+            for i, x in enumerate(db):
+                if isinstance(x, (int, float)):
+                    rf["bands"].setdefault(i, []).append(x)
+            gps = s.get("_gps") or {}
+            if gps.get("lat") is not None and vals:
+                info = rf["cell"].setdefault(cell(gps["lat"], gps["lon"], g), {"p": [], "d": set()})
+                info["p"].append(sum(vals) / len(vals)); info["d"].add(did)
 
     def keep(c):                                 # keep a cell only if it's outside EVERY private geofence
         return all(haversine(c, (f["lat"], f["lon"])) >= f.get("radius_m", R) for f in fences)
@@ -219,7 +235,31 @@ def main():
                    "aircraft and callsigns"),
     }
 
+    # --- RF census: spectral occupancy (median dB per band) + spatial density (per-cell power) ---
+    edges = rf["edges"] or []
+    rf_bands = []
+    for i in sorted(rf["bands"]):
+        if i + 1 < len(edges):
+            v = rf["bands"][i]
+            rf_bands.append({"f0": edges[i], "f1": edges[i + 1], "db": round(statistics.median(v), 1), "n": len(v)})
+    rf_density = [{"type": "Feature",
+                   "properties": {"power_db": round(statistics.mean(x["p"]), 1), "count": len(x["d"])},
+                   "geometry": {"type": "Point", "coordinates": [c[1], c[0]]}}
+                  for c, x in rf["cell"].items() if len(x["d"]) >= kmin and keep(c)]
+    rf_census = {
+        "generated": generated,
+        "snapshots": len(rf["bands"].get(0, [])),
+        "bands": rf_bands,
+        "method": ("broadband rtl_power sweep 24-470 MHz (FM, airband, VHF, 315/433 ISM); median dB "
+                   "per band across all sweeps. Power is RELATIVE (uncalibrated dB), not absolute. The "
+                   "spatial map is mean band-power per road cell, k-anonymised and geofenced like the roads."),
+    }
+
     os.makedirs(out_dir, exist_ok=True)
+    with open(os.path.join(out_dir, "rf_census.json"), "w") as f:
+        json.dump(rf_census, f, indent=2)
+    with open(os.path.join(out_dir, "rf_density.geojson"), "w") as f:
+        json.dump({"type": "FeatureCollection", "features": rf_density}, f)
     with open(os.path.join(out_dir, "adsb_census.json"), "w") as f:
         json.dump(adsb_census, f, indent=2)
     with open(os.path.join(out_dir, "tracks.geojson"), "w") as f:

@@ -46,6 +46,14 @@ RTL_ISM   = "civic-rtl433"     # hopping 315 + 433.92
 RTL_TPMS  = "civic-tpms"       # fixed 315 MHz
 RTL_IMG   = "hertzg/rtl_433:latest"
 USB       = "/dev/bus/usb:/dev/bus/usb"
+SWEEP_UNIT  = "civic-sweep"                    # transient systemd unit running host rtl_power
+SWEEP_CSV   = "/home/amans/civic/data/sweep-live.csv"
+# 24..470 MHz sweeps in ~15 s (one RTL-SDR only sees ~2.4 MHz at once, so span drives pass time);
+# covers FM, airband, VHF, and the 315/433 ISM bands. (ADS-B 1090 has its own mode.)
+SWEEP_RANGE = os.environ.get("CIVIC_SWEEP_RANGE", "24M:470M:1M")
+SWEEP_INT   = os.environ.get("CIVIC_SWEEP_INT", "5")               # integration seconds per dump
+SYSTEMD_RUN = "/usr/bin/systemd-run"
+SYSTEMCTL   = "/usr/bin/systemctl"
 
 
 def sh(cmd, timeout=180):
@@ -69,6 +77,7 @@ def rtl_container():
 
 
 def current_mode():
+    if _sweep_running(): return "sweep"
     r = running()
     if RTL_TPMS in r:   return "tpms"
     if RTL_ISM in r:    return "ism"
@@ -79,6 +88,15 @@ def current_mode():
 
 def _drop_rtl():
     sh(["docker", "rm", "-f", RTL_ISM, RTL_TPMS], 30)
+
+
+def _drop_sweep():
+    sh([SYSTEMCTL, "stop", SWEEP_UNIT], 20)
+
+
+def _sweep_running():
+    rc, _ = sh([SYSTEMCTL, "is-active", "--quiet", SWEEP_UNIT], 8)
+    return rc == 0
 
 
 def _run_rtl(name, freqs, hop=False):
@@ -92,6 +110,8 @@ def _run_rtl(name, freqs, hop=False):
 
 
 def set_mode(mode):
+    if mode != "sweep":
+        _drop_sweep()                                # any container mode must free the dongle from rtl_power
     if mode == "sdr":
         _drop_rtl(); sh(COMPOSE + ["stop", "dump1090"], 60)
         return sh(COMPOSE + ["up", "-d", "hub", "openwebrx"], 120)
@@ -104,6 +124,10 @@ def set_mode(mode):
     if mode == "tpms":
         sh(COMPOSE + ["stop", "openwebrx", "dump1090"], 60); _drop_rtl()
         return _run_rtl(RTL_TPMS, ["315M"])          # fixed on 315 — never hops off your tyres
+    if mode == "sweep":
+        _drop_rtl(); sh(COMPOSE + ["stop", "openwebrx", "dump1090"], 60); _drop_sweep()
+        return sh([SYSTEMD_RUN, f"--unit={SWEEP_UNIT}", "--collect", "/usr/bin/rtl_power",
+                   "-f", SWEEP_RANGE, "-i", SWEEP_INT, "-g", "30", SWEEP_CSV], 30)
     return 1, f"unknown mode {mode}"
 
 
@@ -428,7 +452,7 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path.startswith("/mode/"):
             mode = self.path.rsplit("/", 1)[-1]
-            if mode not in ("sdr", "adsb", "ism", "tpms"):
+            if mode not in ("sdr", "adsb", "ism", "tpms", "sweep"):
                 return self._send(400, {"error": "bad mode"})
             rc, out = set_mode(mode)
             self._send(200 if rc == 0 else 500,
