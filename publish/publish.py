@@ -84,12 +84,13 @@ def main():
         sys.exit(f"no {cfg_path} — copy config.example.json and fill in home + out_dir")
     cfg = json.load(open(cfg_path))
     R = cfg.get("geofence_radius_m", 500)
-    # one "home", or a list of private locations (home, apartment, a friend's place). Each is
-    # dropped within its own radius (falls back to geofence_radius_m). Both forms are supported.
+    # one "home", or a list of private zones. Each zone is a CIRCLE ({lat,lon,radius_m}) or a
+    # RECTANGLE ({min_lat,min_lon,max_lat,max_lon}). A rectangle over a whole apartment block hides
+    # your unit inside it without a tell-tale circular hole whose centre points back at you.
     fences = cfg.get("geofences") or ([cfg["home"]] if "home" in cfg else [])
-    fences = [f for f in fences if f.get("lat") or f.get("lon")]      # ignore (0,0) placeholders
+    fences = [f for f in fences if f.get("lat") or f.get("lon") or f.get("min_lat") or f.get("max_lat")]
     if not fences:
-        sys.exit("no private locations set (all 0,0) — add your real home/geofences to the config first; "
+        sys.exit("no private zones set (all 0,0) — add your real home/geofences to the config first; "
                  "the privacy geofence needs them")
     g = cfg.get("grid_deg", 0.003)
     kmin = cfg.get("k_min", 3)
@@ -172,8 +173,14 @@ def main():
                 info = rf["cell"].setdefault(cell(gps["lat"], gps["lon"], g), {"p": [], "d": set()})
                 info["p"].append(sum(vals) / len(vals)); info["d"].add(did)
 
-    def keep(c):                                 # keep a cell only if it's outside EVERY private geofence
-        return all(haversine(c, (f["lat"], f["lon"])) >= f.get("radius_m", R) for f in fences)
+    def _inside(c, f):
+        if "min_lat" in f or "max_lat" in f:     # rectangle (bounding box) — corners in any order
+            return (min(f["min_lat"], f["max_lat"]) <= c[0] <= max(f["min_lat"], f["max_lat"]) and
+                    min(f["min_lon"], f["max_lon"]) <= c[1] <= max(f["min_lon"], f["max_lon"]))
+        return haversine(c, (f["lat"], f["lon"])) < f.get("radius_m", R)      # circle
+
+    def keep(c):                                 # keep a cell only if it's outside EVERY private zone
+        return not any(_inside(c, f) for f in fences)
 
     road_feats = [{"type": "Feature", "properties": {"count": len(v)},
                    "geometry": {"type": "Point", "coordinates": [c[1], c[0]]}}

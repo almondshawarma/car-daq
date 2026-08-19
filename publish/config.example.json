@@ -1,9 +1,8 @@
 {
-  "_comment": "Copy to config.json (git-ignored) and fill in. Holds your PRIVATE locations — never commit it. Use 'geofences' for multiple private places (each dropped within its own radius); or just 'home' for one. Set real coordinates — publish.py refuses to run while they are all (0,0).",
+  "_comment": "Copy to config.json (git-ignored) and fill in. Holds your PRIVATE locations — never commit it. Each zone is a CIRCLE {lat,lon,radius_m} or a RECTANGLE {min_lat,min_lon,max_lat,max_lon}. A rectangle over a whole apartment block hides your unit inside it (no tell-tale circular hole whose centre points back at you). Set real coordinates — publish.py refuses to run while they are all (0,0).",
   "geofences": [
-    { "lat": 0.0, "lon": 0.0, "radius_m": 800, "_label": "Dallas home" },
-    { "lat": 0.0, "lon": 0.0, "radius_m": 500, "_label": "CStat apartment" },
-    { "lat": 0.0, "lon": 0.0, "radius_m": 400, "_label": "a friend's place" }
+    { "lat": 0.0, "lon": 0.0, "radius_m": 800, "_label": "Dallas home (circle)" },
+    { "min_lat": 0.0, "min_lon": 0.0, "max_lat": 0.0, "max_lon": 0.0, "_label": "CStat apartment block (rectangle)" }
   ],
   "home":              { "lat": 0.0, "lon": 0.0 },
   "geofence_radius_m": 600,
