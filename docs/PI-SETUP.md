@@ -231,6 +231,29 @@ Fixes, best first:
   SSH PATH — `ssh civic 'i2cdetect …'` fails with "command not found". Use the full path, an interactive
   shell, or the `civic` / `sensor-check.sh` wrappers (which set PATH).
 
+### Deploying code updates (git-pull loop)
+
+The Pi keeps **two** copies of the code: **`~/civic/`** is the *running* copy (systemd + docker read it
+by absolute path), and **`~/car-daq/`** is a git checkout of this repo. `deploy-pi.sh` bridges them, so
+the loop is: **edit on the laptop → `git push` → on the Pi:**
+
+```bash
+cd ~/car-daq && git pull && ./scripts/deploy-pi.sh
+```
+
+[`deploy-pi.sh`](../scripts/deploy-pi.sh) rsyncs `deploy/civic/` → `~/civic/` (excluding `data/` and
+`*.pass` so recordings + the guest-AP secret survive), normalizes line endings, restarts
+`civic-control`, and refreshes only the static hub — it deliberately does **not** blanket-`up -d` (that
+would start the radios and break single-SDR exclusivity) or restart the recorder (that would cut an
+active recording). Restart those by hand if you changed them: `sudo systemctl restart civic-recorder`.
+
+- **Site config — `~/civic/civic.env`** (gitignored; seeded from `civic.env.example`): the Obelisk
+  address, trip-viewer URL, and push user. Loaded into `civic-control` via `EnvironmentFile` and served
+  to the hub at `GET :8099/config`, so no personal addresses live in the repo. Edit it, then re-run
+  `deploy-pi.sh` (or `sudo systemctl restart civic-control`).
+- **Private repo → the Pi authenticates with a read-only deploy key.** The Pi's `~/.ssh/id_ed25519.pub`
+  is added under the repo's **Settings → Deploy keys**; clone URL is `git@github.com:<you>/car-daq.git`.
+
 ### Onboard sensor logging (civic-recorder)
 
 `civic-recorder` (systemd, root) banks one folder per drive under `data/drives/<id>/` — a

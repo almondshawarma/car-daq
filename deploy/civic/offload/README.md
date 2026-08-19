@@ -8,8 +8,21 @@ aliases: ["dashcam upload", "video offload", "car-daq offload"]
 # Offload: drives → Obelisk, and dropping in dashcam video
 
 Two independent flows, joined by **wall-clock time**:
-- **Telemetry** (GPS track, decodes) uploads from the Pi via `sync.sh` → becomes a Trip Viewer trip.
+- **Telemetry** (GPS track, decodes) uploads from the Pi via `sync.sh` (or the Drives-page **→ Homelab**
+  button) → becomes a Trip Viewer trip.
 - **Video** is uploaded whenever, by hand, from the dashcam SD — matched to the right trip by timestamp.
+
+## Quick path — one command (from WSL, repo root)
+
+```bash
+export OBELISK=amans@SERVER_TAILSCALE_IP            # once per shell (or put in ~/.bashrc)
+./scripts/upload-footage.sh d 2026_0818_2     # SD drive letter + optional filename prefix
+```
+
+`upload-footage.sh` mounts the SD if needed, copies **front** clips (`*F.MP4`) matching the prefix,
+ships the current `match_video.py`, runs the match+transcode, and empties the inbox. The manual steps
+below are what it automates (and how it was first set up). Push the **telemetry first** so a trip
+exists to match against.
 
 ## Fixed locations on the Obelisk (`$OBELISK`)
 

@@ -83,8 +83,12 @@ Where things live:
 Map (GPS track) + telemetry chart + dashcam video, all locked to one clock:
 - **Play** / **speed slider** (0.25–8×) — the dot, chart cursor, and video move together.
 - **Click the map** or **click/tap a point on the chart** → everything snaps to that instant.
-- **Toggle series** via the legend (long/lat/vert g, yaw, speed, **field µT**); **normalize** to
-  compare shapes across different units.
+- **Toggle series** via the legend (long/lat/vert g, yaw, speed, **field µT**); **normalize** rescales
+  the *currently shown* series (it no longer re-enables ones you turned off).
+- **🎬 dashcam** toggle — hide the video panel (map goes full-width); defaults off on trips with no
+  footage, on when footage is present.
+- **⬇ download** — pick CSV columns (speed, long/lat/vert g, yaw, field, lat/lon, epoch) → one CSV,
+  and grab the dashcam MP4(s) for the trip.
 - Served by `viewer/car_web.py` (pure-stdlib, path-jailed, HTTP range for video seeking),
   deployed on the Obelisk as the `car-web` compose service.
 
@@ -100,10 +104,30 @@ Map (GPS track) + telemetry chart + dashcam video, all locked to one clock:
 
 ---
 
-## Pi era (later — mostly automatic)
+## Pi era (current for the `civic` rig)
 
-The Pi logs GPS+IMU+CAN in the car (`analysis/logger/`), auto starts/stops with ignition, and
-rsyncs each trip to the Obelisk on home WiFi; `car_ingest` picks it up. No phone export/convert
-step. While you have the Pi but not the sensors: provision it (flash + deps + systemd + rsync,
-test the logger in `--sim`), and use it as the dashcam-ingest node (auto-pull SD → `viofo_gps` +
-transcode → Obelisk). See the CLAUDE.md backlog and `BUILD-GUIDE.md`.
+The Pi records in the car and you promote a drive to a viewable trip from your phone — no phyphox
+export/convert. `civic-recorder` (systemd) banks one folder per power-on under
+`data/drives/<id>/` (`track.jsonl` GPS + `imu.jsonl` BNO08x + `env.jsonl` BME280). Then, from the
+in-car hub's **Drives** page (`:80` → Drives, served by the Pi):
+
+1. **Process** — derives `summary.json` (distance, max speed, fix quality, RF/TPMS counts) for the card.
+2. **→ Homelab** — builds the Trip-Viewer trip (`civic_to_trip.py`: `gps.csv` + real `imu.csv` from
+   `imu.jsonl`, m/s² gravity-included) **and rsyncs it to the Obelisk** so it shows in the viewer.
+3. **Delete** — removes a junk drive (raw + local trip) from the Pi (confirm dialog; won't delete a
+   drive that's actively recording). Obelisk copies are left in place.
+
+Then attach dashcam **front** video (matched by wall-clock — telemetry must exist first):
+
+```bash
+export OBELISK=amans@SERVER_TAILSCALE_IP
+./scripts/upload-footage.sh d 2026_0818_2      # SD drive letter + optional filename prefix
+```
+
+See [`../deploy/civic/offload/README.md`](../deploy/civic/offload/README.md) for the footage flow and
+[`PI-SETUP.md`](PI-SETUP.md) for the recorder + the code-deploy loop.
+
+> **IMU note:** Pi trips carry the recorder's real accel/gyro, but in the **sensor (board) frame** —
+> the phone→vehicle mount-rotation the phyphox path solves isn't applied yet, so long/lat may be
+> swapped/tilted until that lands (backlog). There's no magnetometer on the Pi (BNO085 fuses mag-free),
+> so `field` is 0 on Pi trips.
