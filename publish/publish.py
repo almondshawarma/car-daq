@@ -49,6 +49,19 @@ def cell(lat, lon, g):
     return (round(lat / g) * g, round(lon / g) * g)
 
 
+def in_poly(lat, lon, poly):
+    """Point-in-polygon by ray casting. poly = [[lat, lon], ...] (any orientation, e.g. a tilted
+    block). Handles blocks that aren't north-aligned, which an axis-aligned rectangle can't."""
+    inside, n, j = False, len(poly), len(poly) - 1
+    for i in range(n):
+        yi, xi = poly[i][0], poly[i][1]
+        yj, xj = poly[j][0], poly[j][1]
+        if (yi > lat) != (yj > lat) and lon < (xj - xi) * (lat - yi) / ((yj - yi) or 1e-12) + xi:
+            inside = not inside
+        j = i
+    return inside
+
+
 def band_of(freq):
     try:
         f = float(freq)
@@ -88,7 +101,7 @@ def main():
     # RECTANGLE ({min_lat,min_lon,max_lat,max_lon}). A rectangle over a whole apartment block hides
     # your unit inside it without a tell-tale circular hole whose centre points back at you.
     fences = cfg.get("geofences") or ([cfg["home"]] if "home" in cfg else [])
-    fences = [f for f in fences if f.get("lat") or f.get("lon") or f.get("min_lat") or f.get("max_lat")]
+    fences = [f for f in fences if f.get("lat") or f.get("lon") or f.get("min_lat") or f.get("max_lat") or f.get("polygon")]
     if not fences:
         sys.exit("no private zones set (all 0,0) — add your real home/geofences to the config first; "
                  "the privacy geofence needs them")
@@ -174,7 +187,9 @@ def main():
                 info["p"].append(sum(vals) / len(vals)); info["d"].add(did)
 
     def _inside(c, f):
-        if "min_lat" in f or "max_lat" in f:     # rectangle (bounding box) — corners in any order
+        if f.get("polygon"):                      # polygon (traced outline; handles tilted blocks)
+            return in_poly(c[0], c[1], f["polygon"])
+        if "min_lat" in f or "max_lat" in f:      # rectangle (bounding box) — corners in any order
             return (min(f["min_lat"], f["max_lat"]) <= c[0] <= max(f["min_lat"], f["max_lat"]) and
                     min(f["min_lon"], f["max_lon"]) <= c[1] <= max(f["min_lon"], f["max_lon"]))
         return haversine(c, (f["lat"], f["lon"])) < f.get("radius_m", R)      # circle
