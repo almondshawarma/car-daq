@@ -20,6 +20,7 @@ LETTER="${1:?usage: upload-footage.sh <sd-letter> [name-prefix]   (e.g. d 2026_0
 PREFIX="${2:-}"
 TZ_DASH="${TZ_DASH:-America/Chicago}"     # the dashcam's local clock (its filenames -> UTC)
 INBOX="/mnt/data/helios/car/video-inbox"
+TRIPS_DIR="${OBELISK_TRIPS:-/mnt/data/helios/car/trips}"
 MATCHER="/mnt/data/helios/car/match_video.py"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 MNT="/mnt/${LETTER,,}"                     # WSL mountpoint (lowercase letter)
@@ -38,7 +39,22 @@ shopt -s nullglob
 clips=( "$MOVIE/${PREFIX}"*F.MP4 )
 shopt -u nullglob
 [ "${#clips[@]}" -gt 0 ] || { echo "no front clips match '${PREFIX}*F.MP4' in $MOVIE"; exit 1; }
-echo "found ${#clips[@]} front clip(s), total $(du -ch "${clips[@]}" | tail -1 | cut -f1) — uploading to $OBELISK"
+
+# 2b) drop clips already attached to a trip (idempotent — cheap, safe re-runs). The proxy a clip
+#     becomes is <stem>.mp4, recorded in each trip's video_manifest.json; skip clips whose stem is there.
+attached="$(ssh "$OBELISK" "cat $TRIPS_DIR/*/video_manifest.json 2>/dev/null" \
+            | grep -oE '"file"[^,}]*' | sed -E 's/.*"([^"]+)\.mp4".*/\1/' 2>/dev/null || true)"
+if [ -n "$attached" ]; then
+  new=()
+  for c in "${clips[@]}"; do
+    grep -qxF "$(basename "${c%.*}")" <<<"$attached" || new+=("$c")
+  done
+  skipped=$(( ${#clips[@]} - ${#new[@]} ))
+  clips=( "${new[@]}" )
+  [ "$skipped" -gt 0 ] && echo "skipping $skipped clip(s) already attached to a trip"
+  [ "${#clips[@]}" -gt 0 ] || { echo "nothing new — every matching clip is already attached."; exit 0; }
+fi
+echo "found ${#clips[@]} new front clip(s), total $(du -ch "${clips[@]}" | tail -1 | cut -f1) — uploading to $OBELISK"
 
 # 3) make sure the Obelisk has Docker (ffmpeg runs in a container) + the current matcher, then
 #    copy, match, clean up

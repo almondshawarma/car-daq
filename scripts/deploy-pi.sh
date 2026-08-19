@@ -34,7 +34,8 @@ if [ ! -f "$DST/civic.env" ]; then
   echo "  >> created $DST/civic.env from the example — EDIT IT (Obelisk address, viewer URL) then re-run."
 fi
 
-echo "[4/4] restart control plane + refresh the (static) hub"
+echo "[4/4] refresh the civic CLI, restart control plane + the (static) hub"
+sudo cp "$DST/civic-cli.sh" /usr/local/bin/civic   # the CLI is a copy, not a symlink — keep it current
 sudo systemctl daemon-reload            # picks up any civic-control.service change (EnvironmentFile)
 sudo systemctl restart civic-control
 # hub is static nginx serving the mount — bring only it up; do NOT blanket `up -d` (that could

@@ -114,6 +114,10 @@ def main():
             print(f"{name}: no matching trip (start {int(start)}, {dur:.0f}s) — skipped"); continue
         vdir = os.path.join(TRIPS, trip, "video"); os.makedirs(vdir, exist_ok=True)
         out = os.path.splitext(name)[0] + ".mp4"
+        dst = os.path.join(vdir, out)
+        if os.path.exists(dst) and os.path.getsize(dst) > 0:      # idempotent: proxy already built
+            add_segment(trip, out, start, end)                    # ensure it's registered, don't re-transcode
+            print(f"{name} -> trip {trip}: proxy exists — skipped"); continue
         indir = os.path.dirname(os.path.abspath(src))
         print(f"{name} -> trip {trip}: transcoding 480p proxy…")
         subprocess.run(["docker", "run", "--rm", "-v", f"{indir}:/in:ro", "-v", f"{vdir}:/out",

@@ -42,6 +42,7 @@ case "${1:-status}" in
   gps)     timeout 5 gpspipe -w -n 15 2>/dev/null | grep -o '"class":"TPV".*' | tail -1 || echo "no TPV yet" ;;
   sensors) bash /home/amans/sensor-check.sh ;;
   can)     sudo ip link set can0 up type can bitrate 500000 listen-only on 2>/dev/null; echo "candump can0 (Ctrl-C to stop):"; candump can0 ;;
+  prune)   sudo python3 "$CIVIC_DIR/prune-drives.py" "${@:2}" ;;   # dry-run unless --apply
   ap)
     case "${2:-status}" in
       up)    _ap_up "" && echo "guest AP up → http://10.42.0.1:8098/  (stays up until 'civic ap down' or reboot)" ;;
@@ -62,12 +63,13 @@ case "${1:-status}" in
     esac ;;
   reboot)  sudo reboot ;;
   help|-h|--help)
-    echo "civic {status|up|restart|hub|control|logs|net|gps|sensors|can|ap|reboot}"
+    echo "civic {status|up|restart|hub|control|logs|net|gps|sensors|can|prune|ap|reboot}"
+    echo "  prune [--days N] [--apply]  — reclaim space: drop offloaded/GPS-less raw drives (dry-run default)"
     echo "  ap up          — raise the passenger Wi-Fi 'civic' (stays up)"
     echo "  ap test [N]    — raise it with an N-min dead-man's-switch auto-revert (default 5)"
     echo "  ap keep        — cancel the auto-revert (after 'ap test')"
     echo "  ap pass <pw>   — set/update the AP password (8+ chars)"
     echo "  ap down        — take the AP down (rejoins home Wi-Fi)"
     echo "  ap             — AP status" ;;
-  *) echo "usage: civic {status|up|restart|hub|control|logs|net|gps|sensors|can|ap|reboot}  ·  civic help" ;;
+  *) echo "usage: civic {status|up|restart|hub|control|logs|net|gps|sensors|can|prune|ap|reboot}  ·  civic help" ;;
 esac
