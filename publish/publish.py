@@ -84,6 +84,8 @@ def main():
         sys.exit(f"no {cfg_path} — copy config.example.json and fill in home + out_dir")
     cfg = json.load(open(cfg_path))
     home = (cfg["home"]["lat"], cfg["home"]["lon"])
+    if not home[0] and not home[1]:      # (0,0) placeholder -> the home geofence would be useless
+        sys.exit("home is (0,0) in config — set your REAL home lat/lon first; the privacy geofence needs it")
     R = cfg.get("geofence_radius_m", 500)
     g = cfg.get("grid_deg", 0.003)
     kmin = cfg.get("k_min", 3)
