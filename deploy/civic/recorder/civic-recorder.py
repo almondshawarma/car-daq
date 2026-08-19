@@ -10,7 +10,7 @@ A "drive" = one service start (≈ one power-on with the car). Files are append-
 JSONL so a hard power-cut at ignition-off can lose at most the last line.
 This is the raw fuel for geolocation, RF maps, and the TPMS census.
 """
-import json, os, subprocess, threading, time
+import json, os, socket, subprocess, threading, time
 from datetime import datetime, timezone
 
 try:
@@ -25,6 +25,8 @@ except Exception:                              # lib/module missing -> GPS+BME o
 DATA_ROOT = "/home/amans/civic/data/drives"   # absolute: service runs as root (~ would be /root)
 LIVE = "/home/amans/civic/data/live.json"     # latest IMU+env snapshot for the hub tiles
 RTL_NAMES = ["civic-tpms", "civic-rtl433"]    # whichever decode mode is active
+SBS_ADDR = ("127.0.0.1", 30003)               # dump1090/readsb SBS BaseStation stream (ADS-B mode)
+ADSB_MIN_S = 10.0                             # at most one record per aircraft per this many seconds
 GPS_PERIOD = 1.0
 IMU_HZ = 50.0                                  # accel/gyro sample rate (braking/cornering g's)
 ENV_PERIOD = 1.0                              # BME280 temp/pressure/humidity
@@ -37,6 +39,7 @@ TRACK = os.path.join(drive_dir, "track.jsonl")
 DECODES = os.path.join(drive_dir, "decodes.jsonl")
 IMU = os.path.join(drive_dir, "imu.jsonl")
 ENV = os.path.join(drive_dir, "env.jsonl")
+ADSB = os.path.join(drive_dir, "adsb.jsonl")
 
 _last = {"lat": None, "lon": None, "speed_kph": None, "mode": 0}
 _live = {"imu": None, "env": None}            # newest reads, published to LIVE for the hub
@@ -141,6 +144,71 @@ def decode_loop():
         time.sleep(2)
 
 
+def dump1090_running():
+    _, out = sh(["docker", "ps", "--format", "{{.Names}}"], 10)
+    return "dump1090" in out.split()
+
+
+# SBS "MSG" fields we keep (0-indexed): 4 hex, 10 callsign, 11 alt(ft), 12 gs(kt), 13 track, 14 lat, 15 lon
+_SBS_FIELDS = {10: ("flight", str), 11: ("alt_ft", int), 12: ("gs_kt", float),
+               13: ("track", float), 14: ("lat", float), 15: ("lon", float)}
+
+
+def adsb_loop():
+    """Log ADS-B aircraft heard on 1090 MHz whenever ADS-B mode is active. Reads readsb's SBS
+    BaseStation stream (localhost:30003). Idles when the dongle is on another mode (e.g. a guest
+    switched it to TPMS/SDR) and reconnects when it returns — so it just records whatever is active."""
+    ac = {}                                   # hex -> {fields..., _log: last-write time}
+    while True:
+        if not dump1090_running():
+            time.sleep(3); continue
+        try:
+            s = socket.create_connection(SBS_ADDR, timeout=5)
+        except OSError:
+            time.sleep(3); continue
+        s.settimeout(5); buf = ""
+        with open(ADSB, "a") as f:
+            while dump1090_running():
+                try:
+                    chunk = s.recv(4096).decode("ascii", "ignore")
+                except socket.timeout:
+                    continue
+                except OSError:
+                    break
+                if not chunk:
+                    break
+                buf += chunk
+                while "\n" in buf:
+                    line, buf = buf.split("\n", 1)
+                    p = line.split(",")
+                    if len(p) < 16 or p[0] != "MSG" or not p[4].strip():
+                        continue
+                    d = ac.setdefault(p[4].strip(), {"hex": p[4].strip(), "_log": 0.0})
+                    for i, (key, cast) in _SBS_FIELDS.items():
+                        v = p[i].strip()
+                        if v:
+                            try:
+                                d[key] = cast(v)
+                            except ValueError:
+                                pass
+                    now = time.time()
+                    if now - d["_log"] >= ADSB_MIN_S:      # throttle: one record / aircraft / 10 s
+                        d["_log"] = now
+                        rec = {k: d.get(k) for k in ("hex", "flight", "alt_ft", "gs_kt", "track", "lat", "lon")}
+                        with _lock:
+                            rec["_gps"] = {k: _last.get(k) for k in ("lat", "lon", "speed_kph", "mode")}
+                        rec["_t_log"] = now_iso()
+                        f.write(json.dumps(rec) + "\n"); f.flush()
+            if len(ac) > 3000:
+                cut = time.time() - 120
+                ac = {k: v for k, v in ac.items() if v["_log"] > cut}
+        try:
+            s.close()
+        except OSError:
+            pass
+        time.sleep(2)
+
+
 def imu_loop(imu):
     period = 1.0 / IMU_HZ
     every = max(1, int(IMU_HZ // 5))           # publish live + flush at ~5 Hz
@@ -209,4 +277,6 @@ if __name__ == "__main__":
         print("ENV (BME280) logging -> env.jsonl", flush=True)
 
     threading.Thread(target=gps_loop, daemon=True).start()
+    threading.Thread(target=adsb_loop, daemon=True).start()
+    print("ADS-B (1090) logging active whenever the dongle is in adsb mode -> adsb.jsonl", flush=True)
     decode_loop()

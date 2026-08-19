@@ -83,10 +83,14 @@ def main():
     if not os.path.exists(cfg_path):
         sys.exit(f"no {cfg_path} — copy config.example.json and fill in home + out_dir")
     cfg = json.load(open(cfg_path))
-    home = (cfg["home"]["lat"], cfg["home"]["lon"])
-    if not home[0] and not home[1]:      # (0,0) placeholder -> the home geofence would be useless
-        sys.exit("home is (0,0) in config — set your REAL home lat/lon first; the privacy geofence needs it")
     R = cfg.get("geofence_radius_m", 500)
+    # one "home", or a list of private locations (home, apartment, a friend's place). Each is
+    # dropped within its own radius (falls back to geofence_radius_m). Both forms are supported.
+    fences = cfg.get("geofences") or ([cfg["home"]] if "home" in cfg else [])
+    fences = [f for f in fences if f.get("lat") or f.get("lon")]      # ignore (0,0) placeholders
+    if not fences:
+        sys.exit("no private locations set (all 0,0) — add your real home/geofences to the config first; "
+                 "the privacy geofence needs them")
     g = cfg.get("grid_deg", 0.003)
     kmin = cfg.get("k_min", 3)
     delay = cfg.get("delay_days", 3) * 86400
@@ -98,6 +102,8 @@ def main():
     road, tpms, total_km, n_drives = {}, {}, 0.0, 0
     # TPMS census accumulators (global aggregate — NOT located, counts only, ids never emitted)
     cen = {"ids": set(), "by_model": {}, "by_band": {"315": set(), "433": set(), "other": set()}, "psi": []}
+    # ADS-B census accumulators (aircraft transponders are public; aggregate counts)
+    adsb = {"hex": set(), "alt": [], "flights": set(), "ops": {}}
     for did in sorted(os.listdir(drives_dir)):
         dd = os.path.join(drives_dir, did)
         if not os.path.isdir(dd):
@@ -134,8 +140,24 @@ def main():
             if gps.get("lat") is not None:
                 tpms.setdefault(cell(gps["lat"], gps["lon"], g), set()).add(str(x.get("id")))
 
-    def keep(c):
-        return haversine(c, home) >= R           # outside the home geofence
+        # ADS-B census — distinct aircraft, altitude bands, airline callsign prefixes (all public)
+        for a in load_jsonl(os.path.join(dd, "adsb.jsonl")):
+            h = a.get("hex")
+            if not h:
+                continue
+            adsb["hex"].add(h)
+            alt = a.get("alt_ft")
+            if isinstance(alt, (int, float)) and alt > 0:
+                adsb["alt"].append(alt)
+            fl = (a.get("flight") or "").strip()
+            if fl:
+                adsb["flights"].add(fl)
+                op = fl[:3].upper()
+                if op.isalpha():                       # 3-letter ICAO airline code (skips N-number GA)
+                    adsb["ops"].setdefault(op, set()).add(h)
+
+    def keep(c):                                 # keep a cell only if it's outside EVERY private geofence
+        return all(haversine(c, (f["lat"], f["lon"])) >= f.get("radius_m", R) for f in fences)
 
     road_feats = [{"type": "Feature", "properties": {"count": len(v)},
                    "geometry": {"type": "Point", "coordinates": [c[1], c[0]]}}
@@ -177,7 +199,29 @@ def main():
                    "driving; counts only, never sensor IDs"),
     }
 
+    # --- ADS-B census: distinct aircraft, altitude histogram, top airline callsign codes ---
+    alt_edges = [0, 5000, 10000, 20000, 30000, 40000, 50000]
+    alt_hist = [0] * (len(alt_edges) - 1)
+    for a in adsb["alt"]:
+        for i in range(len(alt_edges) - 1):
+            if alt_edges[i] <= a < alt_edges[i + 1]:
+                alt_hist[i] += 1
+                break
+    ops = sorted(((o, len(v)) for o, v in adsb["ops"].items()), key=lambda kv: -kv[1])[:8]
+    adsb_census = {
+        "generated": generated,
+        "unique_aircraft": len(adsb["hex"]),
+        "flights_seen": len(adsb["flights"]),
+        "altitude_ft": {"edges": alt_edges, "counts": alt_hist, "n": len(adsb["alt"])},
+        "top_operators": [{"code": o, "count": c} for o, c in ops],
+        "method": ("1090 MHz ADS-B, heard opportunistically while driving; aircraft transponders are "
+                   "public (FlightAware/ADSBExchange aggregate the same signal); counts of distinct "
+                   "aircraft and callsigns"),
+    }
+
     os.makedirs(out_dir, exist_ok=True)
+    with open(os.path.join(out_dir, "adsb_census.json"), "w") as f:
+        json.dump(adsb_census, f, indent=2)
     with open(os.path.join(out_dir, "tracks.geojson"), "w") as f:
         json.dump({"type": "FeatureCollection", "features": road_feats}, f)
     with open(os.path.join(out_dir, "tpms_density.json"), "w") as f:
@@ -187,7 +231,8 @@ def main():
     stats = {"generated": generated,
              "totals": {"drives": n_drives, "distance_km": round(total_km, 1),
                         "cells": len(road_feats), "tpms": len(tpms_feats),
-                        "tpms_sensors": census["unique_sensors"]},
+                        "tpms_sensors": census["unique_sensors"],
+                        "aircraft": adsb_census["unique_aircraft"]},
              "privacy": {"grid_deg": g, "geofence_radius_m": R, "k_min": kmin, "delay_days": cfg.get("delay_days", 3)}}
     with open(os.path.join(out_dir, "stats.json"), "w") as f:
         json.dump(stats, f, indent=2)

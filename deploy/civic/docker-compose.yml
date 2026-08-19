@@ -51,7 +51,7 @@ services:
     profiles: ["adsb"]
     restart: unless-stopped
     devices: ["/dev/bus/usb:/dev/bus/usb"]
-    ports: ["8080:8080"]                   # tar1090 map
+    ports: ["8080:8080", "127.0.0.1:30003:30003"]   # 8080 web map; 30003 SBS -> recorder (localhost only)
     environment:
       - READSB_DEVICE_TYPE=rtlsdr
       - READSB_RTLSDR_DEVICE=0
