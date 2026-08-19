@@ -18,7 +18,7 @@ CONFIG="${PUBLISH_CONFIG:-$HOME/civic/publish-config.json}"
 [ -f "$CONFIG" ] || { echo "no $CONFIG — copy publish/config.example.json, set your home lat/lon + out_dir"; exit 1; }
 [ -d "$SITE/.git" ] || { echo "no daq-site checkout at $SITE — clone it first (see PUBLISH.md)"; exit 1; }
 
-git -C "$REPO" pull --ff-only --quiet github main 2>/dev/null || true   # use the latest scrub gate
+git -C "$REPO" pull --ff-only --quiet 2>/dev/null || true   # use the latest scrub gate (tracking branch)
 
 echo "[1/2] scrub gate -> $SITE/car-daq/data/"
 python3 "$REPO/publish/publish.py" "$CONFIG"
