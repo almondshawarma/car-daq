@@ -49,6 +49,27 @@ def cell(lat, lon, g):
     return (round(lat / g) * g, round(lon / g) * g)
 
 
+def band_of(freq):
+    try:
+        f = float(freq)
+    except (TypeError, ValueError):
+        return "other"
+    if 310 <= f <= 320:
+        return "315"
+    if 430 <= f <= 435:
+        return "433"
+    return "other"
+
+
+def to_psi(x):
+    for k, mul in (("pressure_PSI", 1.0), ("pressure_psi", 1.0),
+                   ("pressure_kPa", 0.1450377), ("pressure_bar", 14.50377)):
+        v = x.get(k)
+        if isinstance(v, (int, float)):
+            return round(v * mul, 1)
+    return None
+
+
 def drive_epoch(drive_id):
     # drive_id is an ISO-ish stamp like 20260816T064356Z
     try:
@@ -73,6 +94,8 @@ def main():
     now = time.time()
 
     road, tpms, total_km, n_drives = {}, {}, 0.0, 0
+    # TPMS census accumulators (global aggregate — NOT located, counts only, ids never emitted)
+    cen = {"ids": set(), "by_model": {}, "by_band": {"315": set(), "433": set(), "other": set()}, "psi": []}
     for did in sorted(os.listdir(drives_dir)):
         dd = os.path.join(drives_dir, did)
         if not os.path.isdir(dd):
@@ -94,12 +117,20 @@ def main():
         # road density — record which DRIVES touched each cell (k-anon by distinct drives)
         for t in fixes:
             road.setdefault(cell(t["lat"], t["lon"], g), set()).add(did)
-        # tpms density — record distinct sensor IDs per cell (never the ids themselves in output)
+        # tpms — census (global counts) + density (distinct sensor IDs per cell). IDs never leave.
         for x in load_jsonl(os.path.join(dd, "decodes.jsonl")):
-            if x.get("type") == "TPMS":
-                gps = x.get("_gps") or {}
-                if gps.get("lat") is not None:
-                    tpms.setdefault(cell(gps["lat"], gps["lon"], g), set()).add(str(x.get("id")))
+            if x.get("type") != "TPMS":
+                continue
+            mid = (str(x.get("model")), str(x.get("id")))       # a unique sensor
+            cen["ids"].add(mid)
+            cen["by_model"].setdefault(str(x.get("model") or "unknown"), set()).add(mid)
+            cen["by_band"][band_of(x.get("freq"))].add(mid)
+            psi = to_psi(x)
+            if psi is not None:
+                cen["psi"].append(psi)
+            gps = x.get("_gps") or {}
+            if gps.get("lat") is not None:
+                tpms.setdefault(cell(gps["lat"], gps["lon"], g), set()).add(str(x.get("id")))
 
     def keep(c):
         return haversine(c, home) >= R           # outside the home geofence
@@ -110,19 +141,57 @@ def main():
     tpms_feats = [{"cell": [round(c[1], 6), round(c[0], 6)], "unique": len(v)}
                   for c, v in tpms.items() if len(v) >= kmin and keep(c)]
 
+    generated = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+    # --- TPMS census: aggregate, counts only. Rare models bucket to "Other" for anonymity. ---
+    MODEL_MIN = 2
+    ranked = sorted(((m, len(v)) for m, v in cen["by_model"].items()), key=lambda kv: -kv[1])
+    by_manuf, other = [], 0
+    for m, c in ranked:
+        if c >= MODEL_MIN and m not in ("unknown", "None"):
+            by_manuf.append({"model": m, "count": c})
+        else:
+            other += c
+    if other:
+        by_manuf.append({"model": "Other", "count": other})
+    edges = list(range(15, 55, 5))                       # 5-PSI bins, 15..50
+    hist = [0] * (len(edges) - 1)
+    for p in cen["psi"]:
+        for i in range(len(edges) - 1):
+            if edges[i] <= p < edges[i + 1]:
+                hist[i] += 1
+                break
+    under = sum(1 for p in cen["psi"] if p < 30)
+    census = {
+        "generated": generated,
+        "unique_sensors": len(cen["ids"]),
+        "by_band": {"315": len(cen["by_band"]["315"]), "433": len(cen["by_band"]["433"]),
+                    "other": len(cen["by_band"]["other"])},
+        "by_manufacturer": by_manuf,
+        "pressure_psi": {"edges": edges, "counts": hist, "n": len(cen["psi"]),
+                         "underinflated_pct": round(100 * under / len(cen["psi"]), 1) if cen["psi"] else None},
+        "method": ("hop 315+433 MHz at equal dwell — per-band numbers are DETECTIONS, not a population "
+                   "census (detection efficiency differs by band); sensors heard opportunistically while "
+                   "driving; counts only, never sensor IDs"),
+    }
+
     os.makedirs(out_dir, exist_ok=True)
     with open(os.path.join(out_dir, "tracks.geojson"), "w") as f:
         json.dump({"type": "FeatureCollection", "features": road_feats}, f)
     with open(os.path.join(out_dir, "tpms_density.json"), "w") as f:
         json.dump({"cells": tpms_feats}, f)
-    stats = {"generated": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+    with open(os.path.join(out_dir, "tpms_census.json"), "w") as f:
+        json.dump(census, f, indent=2)
+    stats = {"generated": generated,
              "totals": {"drives": n_drives, "distance_km": round(total_km, 1),
-                        "cells": len(road_feats), "tpms": len(tpms_feats)},
+                        "cells": len(road_feats), "tpms": len(tpms_feats),
+                        "tpms_sensors": census["unique_sensors"]},
              "privacy": {"grid_deg": g, "geofence_radius_m": R, "k_min": kmin, "delay_days": cfg.get("delay_days", 3)}}
     with open(os.path.join(out_dir, "stats.json"), "w") as f:
         json.dump(stats, f, indent=2)
     print(json.dumps(stats["totals"], indent=2))
-    print(f"-> {out_dir}  ({n_drives} drives in; {len(road_feats)} road + {len(tpms_feats)} tpms cells published)")
+    print(f"-> {out_dir}  ({n_drives} drives in; {len(road_feats)} road + {len(tpms_feats)} tpms cells; "
+          f"{census['unique_sensors']} unique TPMS sensors)")
 
 
 if __name__ == "__main__":

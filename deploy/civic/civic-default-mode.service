@@ -1,0 +1,16 @@
+[Unit]
+# On boot, put the single RTL-SDR into the TPMS census mode: HOP 315 + 433.92 MHz at equal
+# dwell. Equal dwell is what makes the cross-band comparison fair (uneven listening time would
+# bias it). A one-shot — it only sets the *default*; you can switch modes afterwards from the hub.
+Description=civic default RF mode (TPMS census: hop 315 + 433 at equal dwell)
+After=civic-control.service docker.service
+Wants=civic-control.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# Wait for the control plane to answer, then request the hopping ISM/TPMS mode.
+ExecStart=/bin/sh -c 'for i in 1 2 3 4 5 6; do curl -sf -X POST http://localhost:8099/mode/ism && exit 0; sleep 5; done; exit 0'
+
+[Install]
+WantedBy=multi-user.target
