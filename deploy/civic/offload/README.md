@@ -37,8 +37,8 @@ If `ffmpeg`/`ffprobe` aren't found: `ssh $OBELISK 'sudo apt install -y ffmpeg'`.
 # 1. see the clips (adjust the drive letter / folder to your card)
 ls /mnt/e/DCIM/Movie/
 
-# 2. copy them to the Obelisk inbox
-scp /mnt/e/DCIM/Movie/*.MP4 $OBELISK:/mnt/data/helios/car/video-inbox/
+# 2. copy them to the Obelisk inbox — FRONT channel only (*F.MP4); the viewer has one panel
+scp /mnt/e/DCIM/Movie/*F.MP4 $OBELISK:/mnt/data/helios/car/video-inbox/
 
 # 3. match + transcode 480p proxies (TZ = the dashcam's clock, so times line up; DST-aware)
 ssh $OBELISK "TZ='America/Chicago' python3 /mnt/data/helios/car/match_video.py /mnt/data/helios/car/video-inbox"
@@ -57,5 +57,7 @@ Each clip is matched to the trip whose `gps.csv` time window overlaps it, transc
   dashcam clock is wrong, the match is wrong. `TZ='America/Chicago'` handles the local→UTC conversion.
 - **Telemetry first.** Run the Pi's `sync.sh` so the trip exists before you drop its video; otherwise there's
   no trip window to match against (the clip is skipped, safe to re-run later).
-- **Dual-channel VIOFO:** front clips are usually `*F.MP4`, rear `*R.MP4`. Upload whichever you want as the
-  playback view (front is the usual choice); the matcher takes any `.MP4/.MOV/.TS/.AVI`.
+- **Dual-channel VIOFO → front only.** The A229 Plus records front (`*F.MP4`) and rear (`*R.MP4`); the
+  viewer has a single video panel, so we upload **front** only (step 2 globs `*F.MP4`). The matcher takes
+  any `.MP4/.MOV/.TS/.AVI`, so if you drop rear clips too it will attach *both* to the trip and the panel
+  picks whichever segment's time window matches first — avoid that by copying front only.
