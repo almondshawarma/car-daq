@@ -20,10 +20,13 @@ CONFIG="${PUBLISH_CONFIG:-$HOME/civic/publish-config.json}"
 
 git -C "$REPO" pull --ff-only --quiet 2>/dev/null || true   # use the latest scrub gate (tracking branch)
 
-echo "[1/2] scrub gate -> $SITE/car-daq/data/"
+echo "[1/3] sync the daq-site checkout to origin (may have moved: laptop edits, a prior run)"
+git -C "$SITE" pull --ff-only --quiet || { echo "daq-site is out of sync — resolve in $SITE first"; exit 1; }
+
+echo "[2/3] scrub gate -> $SITE/car-daq/data/"
 python3 "$REPO/publish/publish.py" "$CONFIG"
 
-echo "[2/2] commit + push the scrubbed data"
+echo "[3/3] commit + push the scrubbed data"
 cd "$SITE"
 git add car-daq/data
 if git diff --cached --quiet; then
