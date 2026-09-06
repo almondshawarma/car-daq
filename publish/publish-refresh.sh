@@ -1,32 +1,39 @@
 #!/usr/bin/env bash
-# publish-refresh.sh — run the scrub gate over the raw drives and push the aggregate,
-# de-identified result to the public daq-site repo. The ONLY thing that crosses to the
-# internet is already-scrubbed JSON (no precise track, nothing near home). Run on the Pi
-# (drives are local) or anywhere the drives + a daq-site checkout both exist.
+# publish-refresh.sh — the full public-data refresh, end to end:
+#   private Trip Viewer trips -> adapter -> scrub gate -> push aggregate JSON to the daq-site repo.
+# The ONLY thing that crosses to the internet is already-scrubbed JSON (no precise track, nothing
+# near home, nothing seen too few times, nothing too recent). Run on the Obelisk (trips are local).
 #
-#   Prereqs (one-time):
-#     - ~/daq-site         : a clone of the private daq-site repo, pushable (see PUBLISH.md)
-#     - ~/civic/publish-config.json : your REAL home lat/lon + out_dir (gitignored, never committed)
-#   Then, whenever you want to refresh the public data:
-#     ./publish/publish-refresh.sh
+#   Prereqs (one-time — see publish/PUBLISH.md "Obelisk deploy (the data side)"):
+#     - this repo checked out with publish/            (CAR_DAQ)
+#     - a pushable daq-site clone                      (DAQ_SITE)
+#     - a real config.json: home geofences + drives_dir/out_dir, gitignored (PUBLISH_CONFIG)
+#   Then, to refresh the public data:  ./publish/publish-refresh.sh
 set -euo pipefail
 
-REPO="${CAR_DAQ:-$HOME/car-daq}"
+CAR_DAQ="${CAR_DAQ:-$HOME/publish-work/car-daq}"
 SITE="${DAQ_SITE:-$HOME/daq-site}"
-CONFIG="${PUBLISH_CONFIG:-$HOME/civic/publish-config.json}"
+CONFIG="${PUBLISH_CONFIG:-$HOME/publish-work/publish-config.json}"
+TRIPS="${TRIPS:-/mnt/data/helios/car/trips}"
 
-[ -f "$CONFIG" ] || { echo "no $CONFIG — copy publish/config.example.json, set your home lat/lon + out_dir"; exit 1; }
-[ -d "$SITE/.git" ] || { echo "no daq-site checkout at $SITE — clone it first (see PUBLISH.md)"; exit 1; }
+[ -f "$CONFIG" ]     || { echo "no $CONFIG — copy publish/config.example.json, set geofences + drives_dir/out_dir"; exit 1; }
+[ -d "$SITE/.git" ]  || { echo "no daq-site checkout at $SITE — clone it first (see publish/PUBLISH.md)"; exit 1; }
 
-git -C "$REPO" pull --ff-only --quiet 2>/dev/null || true   # use the latest scrub gate (tracking branch)
+# drives_dir is the single source of truth (read from the config): the adapter writes there, publish.py reads there.
+DRIVES="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["drives_dir"])' "$CONFIG")"
 
-echo "[1/3] sync the daq-site checkout to origin (may have moved: laptop edits, a prior run)"
-git -C "$SITE" pull --ff-only --quiet || { echo "daq-site is out of sync — resolve in $SITE first"; exit 1; }
+git -C "$CAR_DAQ" pull --ff-only --quiet 2>/dev/null || true   # latest scrub gate + adapter
 
-echo "[2/3] scrub gate -> $SITE/car-daq/data/"
-python3 "$REPO/publish/publish.py" "$CONFIG"
+echo "[1/4] adapt private trips -> drive schema  ($TRIPS -> $DRIVES)"
+python3 "$CAR_DAQ/publish/trip_to_drive.py" "$TRIPS" "$DRIVES"
 
-echo "[3/3] commit + push the scrubbed data"
+echo "[2/4] sync the daq-site checkout to origin"
+git -C "$SITE" pull --ff-only --quiet || { echo "daq-site out of sync — resolve in $SITE first"; exit 1; }
+
+echo "[3/4] scrub gate -> $SITE/car-daq/data/"
+python3 "$CAR_DAQ/publish/publish.py" "$CONFIG"
+
+echo "[4/4] commit + push the scrubbed aggregate"
 cd "$SITE"
 git add car-daq/data
 if git diff --cached --quiet; then

@@ -19,7 +19,7 @@ Endpoints (CORS-open):
   GET  /stats                      host vitals {temp_c, load, mem, disk, uptime, net, online, ...}
   GET  /imu                        latest IMU+env snapshot {fresh, imu:{ax..gz,amag}, env:{...}}
 """
-import json, os, re, shutil, subprocess, time
+import json, os, re, shutil, subprocess, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT      = 8099
@@ -54,6 +54,22 @@ SWEEP_RANGE = os.environ.get("CIVIC_SWEEP_RANGE", "24M:470M:1M")
 SWEEP_INT   = os.environ.get("CIVIC_SWEEP_INT", "5")               # integration seconds per dump
 SYSTEMD_RUN = "/usr/bin/systemd-run"
 SYSTEMCTL   = "/usr/bin/systemctl"
+
+# --- SDR watchdog ---------------------------------------------------------------------------
+# A capturing mode is a plain `docker run` with NO restart policy, so a single dongle brownout
+# (USB over-current / power dip) kills rtl_433 and idles RF for the WHOLE drive. The watchdog
+# relaunches a died capturing mode, with exponential backoff so a genuine power shortfall backs
+# off instead of crash-looping. It never touches interactive `sdr` (OpenWebRX) or `idle`, and the
+# intent is persisted so it also survives a control-plane restart (and the boot docker-not-ready race).
+INTENDED_FILE   = f"{CIVIC_DIR}/data/.intended-mode"   # what SHOULD be running (survives a restart)
+WD_HEAL_MODES   = {"ism", "tpms", "adsb", "sweep"}     # modes meant to stay up unattended
+WD_TICK         = 10        # seconds between health checks
+WD_VERIFY_DELAY = 6         # after a relaunch, wait before judging it (docker run -d returns 0 even if it dies)
+WD_BASE         = 20        # first backoff after a failed relaunch (seconds)
+WD_MAX          = 300       # backoff cap (seconds)
+
+_mode_lock     = threading.RLock()   # serialize mode changes (HTTP set_mode vs watchdog)
+_intended_mode = None                # set by set_mode(), persisted to INTENDED_FILE
 
 
 def sh(cmd, timeout=180):
@@ -109,7 +125,7 @@ def _run_rtl(name, freqs, hop=False):
     return sh(cmd, 120)
 
 
-def set_mode(mode):
+def _apply_mode(mode):
     if mode != "sweep":
         _drop_sweep()                                # any container mode must free the dongle from rtl_power
     if mode == "sdr":
@@ -129,6 +145,81 @@ def set_mode(mode):
         return sh([SYSTEMD_RUN, f"--unit={SWEEP_UNIT}", "--collect", "/usr/bin/rtl_power",
                    "-f", SWEEP_RANGE, "-i", SWEEP_INT, "-g", "30", SWEEP_CSV], 30)
     return 1, f"unknown mode {mode}"
+
+
+def _save_intended(mode):
+    try:
+        with open(INTENDED_FILE, "w") as f:
+            f.write(mode or "")
+    except OSError:
+        pass
+
+
+def _load_intended():
+    try:
+        with open(INTENDED_FILE) as f:
+            return f.read().strip() or None
+    except OSError:
+        return None
+
+
+def set_mode(mode):
+    """Public mode switch: record the INTENT (so the watchdog keeps it alive and it survives a
+    control-plane restart), then apply it. Serialized against the watchdog via _mode_lock."""
+    global _intended_mode
+    with _mode_lock:
+        _intended_mode = mode
+        _save_intended(mode)
+        return _apply_mode(mode)
+
+
+def _mode_healthy(mode):
+    """Is the thing `mode` should be running actually up right now?"""
+    if mode == "sweep":
+        return _sweep_running()
+    r = running()
+    if mode == "ism":   return RTL_ISM in r
+    if mode == "tpms":  return RTL_TPMS in r
+    if mode == "adsb":  return "dump1090" in r
+    if mode == "sdr":   return "openwebrx" in r
+    return True                              # idle / unknown -> nothing to keep alive
+
+
+def _watchdog():
+    """Keep the intended capturing mode alive. If its container/unit has died (USB brownout, OOM,
+    docker hiccup), relaunch it — with exponential backoff so a persistent power fault doesn't
+    crash-loop. Leaves interactive `sdr` and `idle` alone."""
+    fails, next_try = 0, 0.0
+    while True:
+        time.sleep(WD_TICK)
+        mode = _intended_mode                        # atomic read of the module global
+        if mode not in WD_HEAL_MODES:
+            fails, next_try = 0, 0.0
+            continue
+        if _mode_healthy(mode):
+            if fails:
+                fails, next_try = 0, 0.0
+            continue
+        if time.time() < next_try:                   # still backing off
+            continue
+        if not _mode_lock.acquire(blocking=False):   # a user mode switch is in flight — retry next tick
+            continue
+        try:
+            if _intended_mode != mode or _mode_healthy(mode):
+                continue                             # changed/recovered under us (finally still releases)
+            print(f"watchdog: {mode} down — relaunching", flush=True)
+            _apply_mode(mode)
+        finally:
+            _mode_lock.release()
+        time.sleep(WD_VERIFY_DELAY)                  # run -d lies; let it init or die
+        if _mode_healthy(mode):
+            print(f"watchdog: {mode} recovered", flush=True)
+            fails, next_try = 0, 0.0
+        else:
+            fails += 1
+            backoff = min(WD_BASE * (2 ** (fails - 1)), WD_MAX)
+            next_try = time.time() + backoff
+            print(f"watchdog: {mode} still down (fail #{fails}); retry in {backoff:.0f}s", flush=True)
 
 
 def gps():
@@ -480,5 +571,7 @@ class H(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    print(f"civic-control on :{PORT}")
+    _intended_mode = _load_intended()            # resume intent across a control-plane restart
+    threading.Thread(target=_watchdog, daemon=True).start()
+    print(f"civic-control on :{PORT} (mode watchdog on; intended={_intended_mode})", flush=True)
     ThreadingHTTPServer(("0.0.0.0", PORT), H).serve_forever()

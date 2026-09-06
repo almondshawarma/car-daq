@@ -11,12 +11,14 @@
 #
 # Deliberately does NOT:
 #   - run `tailscale up`  (interactive browser auth — it prints the command)
-#   - set the MCP2515 device-tree overlay (do that ONLY once the CAN board is
-#     physically wired, else boot logs errors) -> run:  bash pi-bootstrap.sh can 8000000
+#   - set the CAN device-tree overlay (do that ONLY once the CAN board is
+#     physically wired, else boot logs errors) -> run:  bash pi-bootstrap.sh canfd
 #
 # Usage:
 #   bash pi-bootstrap.sh              # full base bring-up
-#   bash pi-bootstrap.sh can 8000000  # add MCP2515 overlay (crystal 8MHz); use 16000000 for 16MHz
+#   bash pi-bootstrap.sh canfd        # MCP2518FD overlay (mcp251xfd, 40MHz xtal) + can0-up.service  [CURRENT board]
+#   bash pi-bootstrap.sh canfd 20000000  # ...with a 20MHz crystal instead of 40MHz (verify the board!)
+#   bash pi-bootstrap.sh can 8000000  # MCP2515 overlay (retired HW-184, classic-only) — legacy
 set -euo pipefail
 
 GPS_DEV="${GPS_DEV:-/dev/ttyACM0}"
@@ -96,6 +98,8 @@ run_sdr(){ require_pi; install_sdr; install_docker; }
 
 # Run ONLY after the MCP2515 CAN board is physically wired (SPI + INT on GPIO25).
 # Crystal must match the module's marking: 8.000 -> 8000000, 16.000 -> 16000000.
+# NOTE: MCP2515 is the RETIRED HW-184 (classic-only, TJA1050 starved at 3.3V). The current
+# board is the MCP2518FD — use `canfd` below. Kept for reference / legacy boards.
 enable_mcp2515(){
   local osc="${1:-8000000}"
   local cfg=/boot/firmware/config.txt
@@ -103,6 +107,56 @@ enable_mcp2515(){
   grep -q "^dtparam=spi=on"                "$cfg" || echo "dtparam=spi=on"                                      | sudo tee -a "$cfg" >/dev/null
   grep -q "mcp2515-can0"                   "$cfg" || echo "dtoverlay=mcp2515-can0,oscillator=$osc,interrupt=25" | sudo tee -a "$cfg" >/dev/null
   echo "Overlay written. Reboot, then:  sudo ip link set can0 up type can bitrate 500000 listen-only on  &&  candump can0"
+}
+
+# Run ONLY after the MCP2518FD CAN board is physically wired (SPI0 CE0 + INT on GPIO25).
+# This is the CURRENT board (Waveshare-style MCP2518FD + ATA6563 transceiver). Reads classic
+# AND CAN-FD, native SocketCAN. Crystal is usually 40.000 MHz — VERIFY the marking on the board.
+# speed=5000000 (SPI 5 MHz, down from the driver's 17 MHz default) kills SPI CRC read errors on
+# jumper wiring; drop/raise it only if dmesg shows CRC errors after a clean probe.
+enable_mcp251xfd(){
+  local osc="${1:-40000000}"
+  local cfg=/boot/firmware/config.txt
+  log "Adding MCP2518FD overlay (mcp251xfd, oscillator=$osc, spi 5MHz) to $cfg"
+  grep -q "^dtparam=spi=on" "$cfg" || echo "dtparam=spi=on" | sudo tee -a "$cfg" >/dev/null
+  # Comment out any legacy mcp2515 overlay so both drivers don't fight over spi0.0.
+  sudo sed -i 's/^\(dtoverlay=mcp2515-can0.*\)/#\1  # retired: replaced by mcp251xfd/' "$cfg"
+  grep -q "dtoverlay=mcp251xfd" "$cfg" \
+    || echo "dtoverlay=mcp251xfd,spi0-0,interrupt=25,oscillator=$osc,speed=5000000" | sudo tee -a "$cfg" >/dev/null
+  install_can0_up
+  cat <<CANFD
+Overlay written. Reboot, then desk-prove the controller BEFORE the car:
+  sudo dmesg | grep -i mcp251xfd     # want a clean init/probe, 0 CRC errors
+  ip -br link show can0               # exists, state DOWN (can0-up brings it UP on boot)
+In the car with the engine running:
+  candump can0                       # expect a flood of 500k frames (silent+errors -> wiring/bitrate)
+SAFETY: listen-only always — never transmit on a live car bus.
+CANFD
+}
+
+# Idempotently install the systemd unit that brings can0 up listen-only @500k on every boot.
+install_can0_up(){
+  log "Installing can0-up.service (listen-only @500k on boot)"
+  sudo tee /etc/systemd/system/can0-up.service >/dev/null <<'UNIT'
+[Unit]
+Description=Bring up can0 (MCP2518FD) listen-only @500k
+After=sys-subsystem-net-devices-can0.device
+Wants=sys-subsystem-net-devices-can0.device
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# Down first so a re-run / restart is idempotent; then up listen-only (never transmit).
+ExecStartPre=-/usr/sbin/ip link set can0 down
+ExecStart=/usr/sbin/ip link set can0 up type can bitrate 500000 listen-only on
+ExecStop=/usr/sbin/ip link set can0 down
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+  sudo systemctl daemon-reload
+  sudo systemctl enable can0-up.service
+  echo "Enabled. Starts on next boot (or: sudo systemctl start can0-up.service once can0 exists)."
 }
 
 run_all(){
@@ -124,8 +178,9 @@ NEXT
 
 case "${1:-all}" in
   all)   run_all ;;
-  sdr)   run_sdr ;;                                   # rtl-sdr + DVB blacklist + Docker
-  stack) require_pi; deploy_civic_stack ;;            # docker compose up the civic services
-  can)   require_pi; enable_mcp2515 "${2:-8000000}" ;;# MCP2515 overlay (after wiring)
-  *)     echo "usage: $0 [all | sdr | stack | can [8000000|16000000]]" >&2; exit 1 ;;
+  sdr)   run_sdr ;;                                    # rtl-sdr + DVB blacklist + Docker
+  stack) require_pi; deploy_civic_stack ;;             # docker compose up the civic services
+  canfd) require_pi; enable_mcp251xfd "${2:-40000000}" ;; # MCP2518FD overlay + can0-up (CURRENT board)
+  can)   require_pi; enable_mcp2515 "${2:-8000000}" ;; # MCP2515 overlay (retired HW-184, legacy)
+  *)     echo "usage: $0 [all | sdr | stack | canfd [40000000] | can [8000000|16000000]]" >&2; exit 1 ;;
 esac

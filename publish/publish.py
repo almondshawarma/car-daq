@@ -62,6 +62,17 @@ def in_poly(lat, lon, poly):
     return inside
 
 
+def zone_is_set(f):
+    """A geofence zone counts as configured only if it has real (non-zero) coordinates. An all-(0,0)
+    polygon is a non-empty list (truthy) yet geofences NOTHING — so validate the values, not just the
+    key's presence, or the all-zeros template silently passes the failsafe and publishes ungeofenced."""
+    if f.get("polygon"):
+        return any((pt[0] or pt[1]) for pt in f["polygon"] if len(pt) >= 2)
+    if "min_lat" in f or "max_lat" in f:
+        return any((f.get("min_lat"), f.get("min_lon"), f.get("max_lat"), f.get("max_lon")))
+    return bool(f.get("lat") or f.get("lon"))
+
+
 def band_of(freq):
     try:
         f = float(freq)
@@ -101,7 +112,7 @@ def main():
     # RECTANGLE ({min_lat,min_lon,max_lat,max_lon}). A rectangle over a whole apartment block hides
     # your unit inside it without a tell-tale circular hole whose centre points back at you.
     fences = cfg.get("geofences") or ([cfg["home"]] if "home" in cfg else [])
-    fences = [f for f in fences if f.get("lat") or f.get("lon") or f.get("min_lat") or f.get("max_lat") or f.get("polygon")]
+    fences = [f for f in fences if zone_is_set(f)]
     if not fences:
         sys.exit("no private zones set (all 0,0) — add your real home/geofences to the config first; "
                  "the privacy geofence needs them")
@@ -114,6 +125,7 @@ def main():
     now = time.time()
 
     road, tpms, total_km, n_drives = {}, {}, 0.0, 0
+    rough = {}   # per-cell |a| samples -> road-roughness (vibration) overlay
     # TPMS census accumulators (global aggregate — NOT located, counts only, ids never emitted)
     cen = {"ids": set(), "by_model": {}, "by_band": {"315": set(), "433": set(), "other": set()}, "psi": []}
     # ADS-B census accumulators (aircraft transponders are public; aggregate counts)
@@ -141,6 +153,12 @@ def main():
         # road density — record which DRIVES touched each cell (k-anon by distinct drives)
         for t in fixes:
             road.setdefault(cell(t["lat"], t["lon"], g), set()).add(did)
+        # road roughness — |a| samples per cell (k-anon by distinct drives); std = vibration index
+        for x in load_jsonl(os.path.join(dd, "accel.jsonl")):
+            a = x.get("a")
+            if isinstance(a, (int, float)) and x.get("lat") is not None:
+                info = rough.setdefault(cell(x["lat"], x["lon"], g), {"v": [], "d": set()})
+                info["v"].append(a); info["d"].add(did)
         # tpms — census (global counts) + density (distinct sensor IDs per cell). IDs never leave.
         for x in load_jsonl(os.path.join(dd, "decodes.jsonl")):
             if x.get("type") != "TPMS":
@@ -197,11 +215,18 @@ def main():
     def keep(c):                                 # keep a cell only if it's outside EVERY private zone
         return not any(_inside(c, f) for f in fences)
 
-    road_feats = [{"type": "Feature", "properties": {"count": len(v)},
+    pub_cells = {c for c, v in road.items() if len(v) >= kmin and keep(c)}   # k-anon'd + geofenced
+    road_feats = [{"type": "Feature", "properties": {"count": len(road[c])},
                    "geometry": {"type": "Point", "coordinates": [c[1], c[0]]}}
-                  for c, v in road.items() if len(v) >= kmin and keep(c)]
+                  for c in pub_cells]
     tpms_feats = [{"cell": [round(c[1], 6), round(c[0], 6)], "unique": len(v)}
                   for c, v in tpms.items() if len(v) >= kmin and keep(c)]
+    # roughness rides on the SAME already-published cells (inherits their k-anonymity + geofence),
+    # so coloring them by vibration reveals no new location. Needs >=2 accel samples for a std.
+    rough_feats = [{"type": "Feature",
+                    "properties": {"rms": round(statistics.pstdev(x["v"]), 3), "samples": len(x["v"])},
+                    "geometry": {"type": "Point", "coordinates": [c[1], c[0]]}}
+                   for c, x in rough.items() if c in pub_cells and len(x["v"]) >= 2]
 
     generated = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
@@ -286,13 +311,16 @@ def main():
         json.dump(adsb_census, f, indent=2)
     with open(os.path.join(out_dir, "tracks.geojson"), "w") as f:
         json.dump({"type": "FeatureCollection", "features": road_feats}, f)
+    with open(os.path.join(out_dir, "roughness.geojson"), "w") as f:
+        json.dump({"type": "FeatureCollection", "features": rough_feats}, f)
     with open(os.path.join(out_dir, "tpms_density.json"), "w") as f:
         json.dump({"cells": tpms_feats}, f)
     with open(os.path.join(out_dir, "tpms_census.json"), "w") as f:
         json.dump(census, f, indent=2)
     stats = {"generated": generated,
              "totals": {"drives": n_drives, "distance_km": round(total_km, 1),
-                        "cells": len(road_feats), "tpms": len(tpms_feats),
+                        "cells": len(road_feats), "roughness_cells": len(rough_feats),
+                        "tpms": len(tpms_feats),
                         "tpms_sensors": census["unique_sensors"],
                         "aircraft": adsb_census["unique_aircraft"]},
              "privacy": {"grid_deg": g, "geofence_radius_m": R, "k_min": kmin, "delay_days": cfg.get("delay_days", 3)}}

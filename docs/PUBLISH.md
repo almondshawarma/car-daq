@@ -65,14 +65,42 @@ outlier-robust stats so one bad drive can't skew them; every contribution keeps 
 3. Vercel → Settings → Domains → add `daq.amansharmanuclear.com`.
 4. GoDaddy → DNS → **CNAME** `daq` → the target Vercel gives (`cname.vercel-dns.com`).
 
-## The publish job (after deploy)
+## Obelisk deploy (the data side) — steps 1–4
 
-On the Obelisk, once a drive has synced + been aggregated:
+The front end (this repo + the daq-site repo) is static; the data is produced on the Obelisk and
+pushed. Trips live at `/mnt/data/helios/car/trips` in the private Trip Viewer schema
+(`gps.csv`/`imu.csv`/`session.json`); `trip_to_drive.py` bridges them to the scrub gate's schema.
+
+**1–3. One-time setup** on the Obelisk (user `amans`):
 ```bash
-python3 publish/publish.py publish/config.json     # scrub → writes into a daq-site checkout
-cd ~/daq-site && git add -A && git commit -m "data: refresh" && git push   # Vercel redeploys
+# 1. get this repo (with publish/) onto the box
+cd ~/publish-work && git -C car-daq pull --ff-only    # or: git clone git@github.com:almondshawarma/car-daq.git
+
+# 2. clone the daq-site repo (push it to GitHub from the laptop first)
+git clone git@github.com:almondshawarma/daq-site.git ~/daq-site
+
+# 3. create the real, gitignored config (holds your home geofences) and fill in the zeros:
+cp ~/publish-work/car-daq/publish/config.example.json ~/publish-work/publish-config.json
+$EDITOR ~/publish-work/publish-config.json            # your private zones (circle, rectangle or polygon each)
 ```
-Wrap it in a cron/dispatcher later. Set the **data license** in `DATA-LICENSE.md` before going live.
+
+Then refresh (adapter → scrub gate → push) any time with:
+```bash
+~/publish-work/car-daq/publish/publish-refresh.sh
+```
+It converts private trips (`trip_to_drive.py`), scrubs (`publish.py`: fuzz + geofence + k-anon +
+delay), and pushes the aggregate to `~/daq-site` → Vercel redeploys. Paths override via
+`CAR_DAQ` / `DAQ_SITE` / `PUBLISH_CONFIG` / `TRIPS`.
+
+**4. Automate (cron)** — nightly, after the day's trips have synced:
+```cron
+30 5 * * *  /home/amans/publish-work/car-daq/publish/publish-refresh.sh >> /home/amans/publish-work/publish.log 2>&1
+```
+Install with `crontab -e`. After that you **never push by hand** — it's automatic; "how often" = the
+cron cadence. With only home-area drives so far, k-anonymity correctly publishes *nothing* until
+enough distinct, non-home drives accumulate.
+
+Set the **data license** in `DATA-LICENSE.md` before going live.
 
 ## Open follow-ups
 

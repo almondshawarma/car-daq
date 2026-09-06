@@ -21,6 +21,10 @@ try:
     from bno08x_imu import BNO08xIMU            # Adafruit/Blinka BNO08x (on-chip fusion)
 except Exception:                              # lib/module missing -> GPS+BME only, never crash
     BNO08xIMU = None
+try:
+    from can_logger import CANLogger            # raw SocketCAN reader (stdlib, listen-only)
+except Exception:
+    CANLogger = None
 
 DATA_ROOT = "/home/amans/civic/data/drives"   # absolute: service runs as root (~ would be /root)
 LIVE = "/home/amans/civic/data/live.json"     # latest IMU+env snapshot for the hub tiles
@@ -46,6 +50,7 @@ IMU = os.path.join(drive_dir, "imu.jsonl")
 ENV = os.path.join(drive_dir, "env.jsonl")
 ADSB = os.path.join(drive_dir, "adsb.jsonl")
 SWEEP = os.path.join(drive_dir, "sweep.jsonl")
+CAN = os.path.join(drive_dir, "can.jsonl")
 
 _last = {"lat": None, "lon": None, "speed_kph": None, "mode": 0}
 _live = {"imu": None, "env": None}            # newest reads, published to LIVE for the hub
@@ -283,13 +288,26 @@ def imu_loop(imu):
     period = 1.0 / IMU_HZ
     every = max(1, int(IMU_HZ // 5))           # publish live + flush at ~5 Hz
     n = 0
+    fails = 0                                  # consecutive read failures (SHTP desync / brownout)
     with open(IMU, "a") as f:
         while True:
             t0 = time.time()
             try:
                 with _bus_lock:
                     r = imu.read()
+                fails = 0
             except Exception:
+                fails += 1
+                # A sustained run of failures used to zero out the rest of the drive. Instead,
+                # hardware-reset the sensor (first at ~5 s of failure, then backing off) so it
+                # recovers mid-drive. Bounded corruption just skips samples as before.
+                if fails == 15 or (fails > 15 and fails % 150 == 0):
+                    try:
+                        with _bus_lock:
+                            imu.reset()
+                        print(f"IMU re-init after {fails} failed reads", flush=True)
+                    except Exception as e:
+                        print(f"IMU re-init failed ({fails}): {e}", flush=True)
                 time.sleep(0.3); continue      # transient SHTP/I²C hiccup — skip a sample, keep going
             r["t"] = now_iso()                 # driver already provides amag (linear-accel magnitude)
             f.write(json.dumps(r) + "\n")
@@ -301,6 +319,22 @@ def imu_loop(imu):
             dt = period - (time.time() - t0)
             if dt > 0:
                 time.sleep(dt)
+
+
+def can_loop(canr):
+    """Bank raw CAN frames (READ-ONLY). Quiet/absent bus -> read() returns None, we just wait.
+    A 500k bus can push a few thousand frames/s, so flush in batches, not per frame."""
+    n = 0
+    with open(CAN, "a") as f:
+        while True:
+            fr = canr.read()
+            if fr is None:
+                continue
+            fr["t"] = now_iso()
+            f.write(json.dumps(fr) + "\n")
+            n += 1
+            if n % 200 == 0:
+                f.flush()
 
 
 def env_loop(bme):
@@ -330,7 +364,7 @@ if __name__ == "__main__":
     # IMU: BNO08x via Adafruit/Blinka (own I2C handle; on-chip fusion + raw sensors)
     if BNO08xIMU:
         try:
-            _imu = BNO08xIMU()
+            _imu = BNO08xIMU()                  # driver pulse-resets + retries internally
         except Exception as e:
             print(f"IMU init skipped: {e}", flush=True)
     # BME280 via smbus (shares the physical bus with the BNO -> guarded by _bus_lock)
@@ -345,6 +379,16 @@ if __name__ == "__main__":
     if _bme:
         threading.Thread(target=env_loop, args=(_bme,), daemon=True).start()
         print("ENV (BME280) logging -> env.jsonl", flush=True)
+    # Vehicle CAN: raw frames off can0 (listen-only). can0-up.service brings the iface up.
+    _can = None
+    if CANLogger:
+        try:
+            _can = CANLogger("can0")
+        except Exception as e:                     # can0 down/absent -> GPS+IMU+BME still run
+            print(f"CAN init skipped: {e}", flush=True)
+    if _can:
+        threading.Thread(target=can_loop, args=(_can,), daemon=True).start()
+        print("CAN (can0) raw frames -> can.jsonl", flush=True)
 
     threading.Thread(target=gps_loop, daemon=True).start()
     threading.Thread(target=adsb_loop, daemon=True).start()

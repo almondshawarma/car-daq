@@ -1,9 +1,9 @@
 {
   "_comment": "Copy to config.json (git-ignored) and fill in. Holds your PRIVATE locations — never commit it. Each zone is a CIRCLE {lat,lon,radius_m}, an axis-aligned RECTANGLE {min_lat,min_lon,max_lat,max_lon}, or a POLYGON {polygon:[[lat,lon],...]} traced around a block (use a polygon when the block isn't north-aligned — a rectangle's edges are strictly N-S/E-W). A zone over a whole block hides your unit inside it with no tell-tale circular hole. Refuses to run while all are (0,0).",
   "geofences": [
-    { "lat": 0.0, "lon": 0.0, "radius_m": 800, "_label": "Dallas home (circle)" },
-    { "min_lat": 0.0, "min_lon": 0.0, "max_lat": 0.0, "max_lon": 0.0, "_label": "CStat apartment block (rectangle)" },
-    { "polygon": [[0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0]], "_label": "a tilted block (polygon)" }
+    { "lat": 0.0, "lon": 0.0, "radius_m": 800, "_label": "home (circle)" },
+    { "min_lat": 0.0, "min_lon": 0.0, "max_lat": 0.0, "max_lon": 0.0, "_label": "a second place, e.g. a block (rectangle)" },
+    { "polygon": [[0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0]], "_label": "optional: a tilted block (polygon)" }
   ],
   "home":              { "lat": 0.0, "lon": 0.0 },
   "geofence_radius_m": 600,
@@ -11,6 +11,6 @@
   "k_min":             3,
   "delay_days":        3,
   "allowlist":         "all",
-  "drives_dir":        "/home/amans/civic/data/drives",
+  "drives_dir":        "/mnt/data/helios/car/publish-drives",
   "out_dir":           "/home/amans/daq-site/car-daq/data"
 }
