@@ -195,9 +195,12 @@ def main():
             db = s.get("db") or []
             if rf["edges"] is None and s.get("edges_mhz"):
                 rf["edges"] = s["edges_mhz"]
-            vals = [x for x in db if isinstance(x, (int, float))]
+            # rtl_power writes -inf for empty bins; one of those turns a whole cell's mean into
+            # -Infinity, which json.dump happily emits and every JSON parser rejects.
+            finite = lambda x: isinstance(x, (int, float)) and math.isfinite(x)
+            vals = [x for x in db if finite(x)]
             for i, x in enumerate(db):
-                if isinstance(x, (int, float)):
+                if finite(x):
                     rf["bands"].setdefault(i, []).append(x)
             gps = s.get("_gps") or {}
             if gps.get("lat") is not None and vals:
