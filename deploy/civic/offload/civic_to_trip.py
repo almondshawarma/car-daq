@@ -62,28 +62,27 @@ def load_track(drive_dir):
     return out
 
 
-def load_imu(drive_dir):
-    """Per-sample IMU the recorder logged (bno08x_imu.py schema: accel ax/ay/az and gyro
-    gx/gy/gz, plus gravity-removed lax/lay/laz). Returns [(t_epoch, row), ...] sorted by time.
-    Absent (older drives, or IMU not wired) -> []."""
-    rows = []
+def iter_imu(drive_dir):
+    """Stream the per-sample IMU the recorder logged (bno08x_imu.py schema: accel ax/ay/az and
+    gyro gx/gy/gz, plus gravity-removed lax/lay/laz) as (t_epoch, row). Streamed, not loaded:
+    a drive left recording for hours reaches GBs (a 1.4 GB imu.jsonl took a 4 GB Pi down), and
+    the recorder appends in time order so there is nothing to sort. Absent log -> no rows."""
     try:
-        with open(os.path.join(drive_dir, "imu.jsonl")) as f:
-            for line in f:
-                line = line.strip()
-                if not line.startswith("{"):
-                    continue
-                try:
-                    r = json.loads(line)
-                except ValueError:
-                    continue
-                t = epoch(r.get("t"))
-                if t is not None:
-                    rows.append((t, r))
+        f = open(os.path.join(drive_dir, "imu.jsonl"))
     except OSError:
-        return []
-    rows.sort(key=lambda x: x[0])
-    return rows
+        return
+    with f:
+        for line in f:
+            line = line.strip()
+            if not line.startswith("{"):
+                continue
+            try:
+                r = json.loads(line)
+            except ValueError:
+                continue
+            t = epoch(r.get("t"))
+            if t is not None:
+                yield t, r
 
 
 def convert(drive_id):
@@ -109,19 +108,19 @@ def convert(drive_id):
     # IMU: emit the recorder's real accel/gyro (accel in m/s^2, gravity included, to match
     # the phyphox path). Axes are the SENSOR frame — vehicle-frame mount rotation is a
     # follow-up (see CLAUDE.md backlog); until then long/lat may be swapped but the g's are real.
-    imu = load_imu(dd)
+    n_imu = 0
     peak_g = 0.0
     with open(os.path.join(trip, "imu.csv"), "w", newline="") as m:
         mw = csv.writer(m); mw.writerow(["ts", "ax", "ay", "az", "gx", "gy", "gz"])
-        if imu:
-            for t, r in imu:
-                ax = (r.get("ax") or 0.0) * G; ay = (r.get("ay") or 0.0) * G; az = (r.get("az") or 0.0) * G
-                gx = r.get("gx") or 0.0; gy = r.get("gy") or 0.0; gz = r.get("gz") or 0.0
-                mw.writerow([f"{t:.3f}", f"{ax:.4f}", f"{ay:.4f}", f"{az:.4f}", gx, gy, gz])
-                lh = math.hypot(r.get("lax") or 0.0, r.get("lay") or 0.0)   # horizontal g, gravity-removed
-                if lh > peak_g:
-                    peak_g = lh
-        else:                                                # older drive / no IMU -> flat traces at GPS times
+        for t, r in iter_imu(dd):
+            n_imu += 1
+            ax = (r.get("ax") or 0.0) * G; ay = (r.get("ay") or 0.0) * G; az = (r.get("az") or 0.0) * G
+            gx = r.get("gx") or 0.0; gy = r.get("gy") or 0.0; gz = r.get("gz") or 0.0
+            mw.writerow([f"{t:.3f}", f"{ax:.4f}", f"{ay:.4f}", f"{az:.4f}", gx, gy, gz])
+            lh = math.hypot(r.get("lax") or 0.0, r.get("lay") or 0.0)   # horizontal g, gravity-removed
+            if lh > peak_g:
+                peak_g = lh
+        if not n_imu:                                        # older drive / no IMU -> flat traces at GPS times
             for t, r in fixes:
                 mw.writerow([f"{t:.3f}", 0, 0, 0, 0, 0, 0])
 
@@ -132,7 +131,7 @@ def convert(drive_id):
         "duration_s": round(fixes[-1][0] - fixes[0][0]),
         "distance_km": round(dist / 1000, 3),
         "max_speed_kph": round(max(speeds), 1) if speeds else 0,
-        "imu_samples": len(imu),
+        "imu_samples": n_imu,
         "peak_accel_g": round(peak_g, 3),   # peak horizontal g (gravity-removed, orientation-robust)
         "harsh_brake_events": 0,            # split needs vehicle-frame mount rotation (backlog)
         "harsh_corner_events": 0,

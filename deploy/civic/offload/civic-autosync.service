@@ -13,4 +13,6 @@ ExecStart=/bin/bash /home/amans/civic/offload/autosync.sh
 # background chore: never compete with the recorder for CPU or the SD card
 Nice=10
 IOSchedulingClass=idle
+# hard ceiling: a runaway job gets OOM-killed inside its own cgroup, never the recorder or the Pi
+MemoryMax=768M
 TimeoutStartSec=1h
