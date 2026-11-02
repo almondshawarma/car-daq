@@ -1,0 +1,16 @@
+[Unit]
+Description=civic autosync (offload drives to the Obelisk + pull/deploy new code when online)
+# No network-online dependency on purpose: offline is the normal case and autosync.sh handles it.
+After=tailscaled.service
+
+[Service]
+# Root, like civic-control: trips are built root-side; rsync/ssh/git drop to CIVIC_PUSH_USER.
+# Started by civic-autosync.timer and by the NetworkManager hook (90-civic-autosync).
+Type=oneshot
+Environment=CIVIC=/home/amans/civic
+EnvironmentFile=-/home/amans/civic/civic.env
+ExecStart=/bin/bash /home/amans/civic/offload/autosync.sh
+# background chore: never compete with the recorder for CPU or the SD card
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=1h

@@ -251,6 +251,15 @@ active recording). Restart those by hand if you changed them: `sudo systemctl re
   address, trip-viewer URL, and push user. Loaded into `civic-control` via `EnvironmentFile` and served
   to the hub at `GET :8099/config`, so no personal addresses live in the repo. Edit it, then re-run
   `deploy-pi.sh` (or `sudo systemctl restart civic-control`).
+- **Autosync — none of this is manual once the Pi is online.** `deploy-pi.sh` installs
+  `civic-autosync.service` + a 10-min timer + a NetworkManager hook (`/etc/NetworkManager/dispatcher.d/90-civic-autosync`),
+  so on any connection (home Wi-Fi or phone hotspot) the Pi runs [`offload/autosync.sh`](../deploy/civic/offload/autosync.sh):
+  if the Obelisk answers over Tailscale it **(1)** builds a trip for every drive that lacks one and rsyncs
+  trips + raw drives (`sync.sh`), then **(2)** fast-forwards `~/car-daq` and runs `deploy-pi.sh` if there
+  are new commits (skipped if the checkout has local edits). Offline is a quiet no-op. Turn it off or make
+  it offload-only with `CIVIC_AUTOSYNC=0` / `CIVIC_AUTOSYNC_UPDATE=0` in `civic.env`. Watch it:
+  `journalctl -u civic-autosync -f`; kick it: `sudo systemctl start civic-autosync`. **Bootstrap:** the
+  first time, the git-pull + deploy above must be run by hand once to install it.
 - **Private repo → the Pi authenticates with a read-only deploy key.** The Pi's `~/.ssh/id_ed25519.pub`
   is added under the repo's **Settings → Deploy keys**; clone URL is `git@github.com:<you>/car-daq.git`.
 

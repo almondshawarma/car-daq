@@ -42,6 +42,12 @@ sudo systemctl restart civic-control
 # start the radios and break single-SDR exclusivity) and do NOT restart the recorder here
 # (that would cut an active recording — drive_id is the service-start time).
 sudo docker compose -f "$DST/docker-compose.yml" --project-directory "$DST" up -d hub
+# autosync: offload + self-update whenever the Pi gets online (timer + NetworkManager hook).
+# Enabling only (no restart) — this script may itself be running from inside civic-autosync.
+sudo install -m 644 "$DST/offload/civic-autosync.service" "$DST/offload/civic-autosync.timer" /etc/systemd/system/
+sudo install -m 755 -o root -g root "$DST/offload/90-civic-autosync" /etc/NetworkManager/dispatcher.d/
+sudo systemctl daemon-reload
+sudo systemctl enable --now civic-autosync.timer
 
 echo "deployed: $(git -C "$REPO" rev-parse --short HEAD 2>/dev/null || echo '?') -> $DST"
 echo "note: recorder + radio services were NOT restarted — restart them by hand if you changed them."

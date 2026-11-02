@@ -44,7 +44,9 @@ lightweight map + summary available in the car right after a drive, no video. Th
 **Built (`offload/`):** `civic_to_trip.py` converts a drive → a trip (`gps.csv` / `imu.csv` / `session.json`,
 with `ts` in **epoch seconds** so video matches by wall-clock; `imu.csv` zeroed until the IMU is wired).
 `sync.sh` rsyncs trips + raw drives to the Obelisk (one-time Pi→Obelisk SSH key needed). The drives browser
-has a **→ Trip** button (`POST /convert`).
+has a **→ Homelab** button (`POST /convert`). **`autosync.sh`** (systemd timer + NetworkManager hook) runs
+that sync for every pending drive on *any* connection that can reach the Obelisk (hotspot included — telemetry
+is a few MB/hour compressed), then pulls + deploys new code. Still open: the power gate above.
 
 **Video is decoupled — arrives anytime, matched by time.** The Trip Viewer *already* shows "footage
 pending" when a trip has no `video_manifest.json`, and seeks video by absolute time. So: drop dashcam SD

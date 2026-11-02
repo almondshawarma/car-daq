@@ -8,8 +8,9 @@ aliases: ["dashcam upload", "video offload", "car-daq offload"]
 # Offload: drives → Obelisk, and dropping in dashcam video
 
 Two independent flows, joined by **wall-clock time**:
-- **Telemetry** (GPS track, decodes) uploads from the Pi via `sync.sh` (or the Drives-page **→ Homelab**
-  button) → becomes a Trip Viewer trip.
+- **Telemetry** (GPS track, decodes) uploads from the Pi **automatically** whenever it's online
+  (`autosync.sh` → `sync.sh`, via `civic-autosync.timer` + the `90-civic-autosync` NetworkManager hook),
+  or by hand with `sync.sh` / the Drives-page **→ Homelab** button → becomes a Trip Viewer trip.
 - **Video** is uploaded whenever, by hand, from the dashcam SD — matched to the right trip by timestamp.
 
 ## Quick path — one command (from WSL, repo root)

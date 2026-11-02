@@ -10,10 +10,11 @@ imu.csv carries the recorder's real accel + gyro from imu.jsonl (accel in m/s^2,
 included, sensor frame — vehicle-frame mount rotation is a follow-up). Drives with no IMU
 log fall back to zeroed traces at the GPS timestamps; the map + speed still work fully.
 
-Usage:  civic_to_trip.py [<drive_id>|latest]
+Usage:  civic_to_trip.py [<drive_id>|latest|pending]
+        pending = every drive with no trip yet (or a stale one), except the drive being recorded
 Env:    CIVIC_DRIVES (default ~/civic/data/drives), CIVIC_TRIPS (default ~/civic/data/trips)
 """
-import csv, json, math, os, sys
+import csv, json, math, os, sys, time
 from datetime import datetime, timezone
 
 utc = lambda e: datetime.fromtimestamp(e, timezone.utc).isoformat().replace("+00:00", "Z")
@@ -143,6 +144,38 @@ def convert(drive_id):
     return trip
 
 
+def _mtime(p):
+    try:
+        return os.path.getmtime(p)
+    except OSError:
+        return 0.0
+
+
+def stale(drive_id):
+    """A drive needs (re)converting if it has no trip yet, or its logs grew after the trip was
+    built (e.g. it was converted mid-drive by an earlier sync)."""
+    built = _mtime(os.path.join(TRIPS, drive_id, "session.json"))
+    dd = os.path.join(DRIVES, drive_id)
+    return max(_mtime(os.path.join(dd, "track.jsonl")), _mtime(os.path.join(dd, "imu.jsonl"))) > built
+
+
+def recording(drive_id):
+    """Same rule as civic-control: track.jsonl written in the last 15 s = the recorder's live drive."""
+    return time.time() - _mtime(os.path.join(DRIVES, drive_id, "track.jsonl")) < 15
+
+
+def convert_pending(ds):
+    """Convert every drive whose trip is missing or stale, skipping the one being recorded.
+    One bad drive (or a root-owned trip dir when run as amans) doesn't stop the rest."""
+    todo = [d for d in ds if stale(d) and not recording(d)]
+    print(f"{len(todo)} of {len(ds)} drives need a trip")
+    for d in todo:
+        try:
+            convert(d)
+        except Exception as e:      # noqa: BLE001 — keep going; the next sync retries it
+            print(f"drive {d}: FAILED ({e})")
+
+
 def main():
     arg = sys.argv[1] if len(sys.argv) > 1 else "latest"
     try:
@@ -151,7 +184,10 @@ def main():
         print("no drives dir"); sys.exit(1)
     if not ds:
         print("no drives"); sys.exit(1)
-    convert(ds[-1] if arg == "latest" else arg)
+    if arg == "pending":
+        convert_pending(ds)
+    else:
+        convert(ds[-1] if arg == "latest" else arg)
 
 
 if __name__ == "__main__":

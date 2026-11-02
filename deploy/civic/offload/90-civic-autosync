@@ -1,0 +1,8 @@
+#!/bin/sh
+# NetworkManager dispatcher hook: kick civic-autosync the moment any connection comes up
+# (installed root-owned, mode 755, into /etc/NetworkManager/dispatcher.d/ by deploy-pi.sh).
+# --no-block: dispatcher hooks must return fast; starting an already-running oneshot is a no-op.
+case "$2" in
+  up|connectivity-change) systemctl start --no-block civic-autosync.service ;;
+esac
+exit 0

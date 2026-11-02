@@ -1,0 +1,11 @@
+[Unit]
+Description=civic autosync — retry offload/update every 10 min while powered
+
+[Timer]
+# The NetworkManager hook fires on connect; this catches what it misses (Tailscale slow to come
+# up, a transfer cut off mid-way, new commits pushed while the car is already online).
+OnBootSec=3min
+OnUnitActiveSec=10min
+
+[Install]
+WantedBy=timers.target

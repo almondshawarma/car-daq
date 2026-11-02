@@ -117,6 +117,10 @@ in-car hub's **Drives** page (`:80` → Drives, served by the Pi):
 3. **Delete** — removes a junk drive (raw + local trip) from the Pi (confirm dialog; won't delete a
    drive that's actively recording). Obelisk copies are left in place.
 
+You rarely need **→ Homelab** by hand: **civic-autosync** does it for every pending drive (and pulls +
+deploys new code) whenever the Pi gets online and can reach the Obelisk — see
+[`PI-SETUP.md`](PI-SETUP.md) → *Deploying code updates*.
+
 Then attach dashcam **front** video (matched by wall-clock — telemetry must exist first):
 
 ```bash
