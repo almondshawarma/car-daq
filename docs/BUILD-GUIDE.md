@@ -1,9 +1,4 @@
----
-tags: [car-daq, hardware, build-guide, open-hardware]
-type: reference
-ai: open
-aliases: ["Car DAQ Build Guide", "DAQ v1 Build"]
----
+<!-- Mirrored from Aman's notes (Main Notes/Projects/Car DAQ/BUILD-GUIDE.md) — edit in Obsidian, changes here will be overwritten -->
 
 # Car DAQ — Build Guide (open-hardware, reproducible)
 
