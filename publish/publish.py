@@ -7,19 +7,24 @@ nothing near home, nothing that isn't seen enough times to be anonymous, nothing
 
 Privacy rules (all configurable):
   - fuzz     : snap every point to a coarse grid (grid_deg) — no precise track is ever emitted
-  - geofence : drop any cell within geofence_radius_m of home
+  - geofence : drop any cell that overlaps a private zone, even by a corner
   - k-anon   : publish a cell only if it was seen in >= k_min DISTINCT drives
                (for TPMS: >= k_min distinct sensor IDs) — a single drive can't reveal a place
+  - cap      : never publish a drive count above COUNT_CAP — the busiest squares all look alike,
+               so the map can't rank them and point at where the car parks
+  - order    : list cells by position, never in the order they were driven
   - delay    : include a drive only if it's older than delay_days
   - allowlist: "all", or an explicit list of drive_ids
 
-Outputs (to out_dir): tracks.geojson (cell centers + distinct-drive count),
+Outputs (to out_dir): tracks.geojson (cell centers + distinct-drive count, capped),
   tpms_density.json (cell centers + distinct-vehicle count, NEVER ids), stats.json (totals).
 
 Usage:  publish.py [config.json]     (defaults to ./config.json; copy config.example.json)
 """
 import json, math, os, statistics, sys, time
 from datetime import datetime, timezone
+
+COUNT_CAP = 8   # the site's top color tier (and its slider) stop here, so nothing visible is lost
 
 
 def load_jsonl(p):
@@ -60,6 +65,37 @@ def in_poly(lat, lon, poly):
             inside = not inside
         j = i
     return inside
+
+
+def segment_hits_box(p, q, south, north, west, east):
+    """Does the line from p to q pass through (or sit inside) the box? Clips the line to the box one
+    axis at a time; if any of it is left over, they touch."""
+    start, end = 0.0, 1.0
+    for a, b, lo, hi in ((p[0], q[0], south, north), (p[1], q[1], west, east)):
+        if a == b:
+            if not lo <= a <= hi:
+                return False
+        else:
+            t0, t1 = sorted(((lo - a) / (b - a), (hi - a) / (b - a)))
+            start, end = max(start, t0), min(end, t1)
+    return start <= end
+
+
+def touches_zone(c, f, g, R=500):
+    """Is any part of the g-degree square centered on c inside private zone f? Testing only the center
+    would publish a square that reaches up to 165 m into the zone. With g=0 the square is one point."""
+    h = g / 2
+    south, north, west, east = c[0] - h, c[0] + h, c[1] - h, c[1] + h
+    if f.get("polygon"):                      # traced outline; handles tilted blocks
+        poly = f["polygon"]
+        return (in_poly(south, west, poly) or            # the square is inside the zone...
+                any(segment_hits_box(p, q, south, north, west, east)   # ...or an edge runs through it
+                    for p, q in zip(poly, poly[1:] + poly[:1])))
+    if "min_lat" in f or "max_lat" in f:      # rectangle (bounding box), corners in any order
+        return (min(f["min_lat"], f["max_lat"]) <= north and max(f["min_lat"], f["max_lat"]) >= south and
+                min(f["min_lon"], f["max_lon"]) <= east and max(f["min_lon"], f["max_lon"]) >= west)
+    nearest = (min(max(f["lat"], south), north), min(max(f["lon"], west), east))   # circle
+    return haversine(nearest, (f["lat"], f["lon"])) < f.get("radius_m", R)
 
 
 def zone_is_set(f):
@@ -207,29 +243,24 @@ def main():
                 info = rf["cell"].setdefault(cell(gps["lat"], gps["lon"], g), {"p": [], "d": set()})
                 info["p"].append(sum(vals) / len(vals)); info["d"].add(did)
 
-    def _inside(c, f):
-        if f.get("polygon"):                      # polygon (traced outline; handles tilted blocks)
-            return in_poly(c[0], c[1], f["polygon"])
-        if "min_lat" in f or "max_lat" in f:      # rectangle (bounding box) — corners in any order
-            return (min(f["min_lat"], f["max_lat"]) <= c[0] <= max(f["min_lat"], f["max_lat"]) and
-                    min(f["min_lon"], f["max_lon"]) <= c[1] <= max(f["min_lon"], f["max_lon"]))
-        return haversine(c, (f["lat"], f["lon"])) < f.get("radius_m", R)      # circle
+    def keep(c):                                 # keep a cell only if it's clear of EVERY private zone
+        return not any(touches_zone(c, f, g, R) for f in fences)
 
-    def keep(c):                                 # keep a cell only if it's outside EVERY private zone
-        return not any(_inside(c, f) for f in fences)
-
+    # Every list of cells below is sorted by position. Left alone they come out in the order the car
+    # first drove them, which is the route.
     pub_cells = {c for c, v in road.items() if len(v) >= kmin and keep(c)}   # k-anon'd + geofenced
-    road_feats = [{"type": "Feature", "properties": {"count": len(road[c])},
+    road_feats = [{"type": "Feature", "properties": {"count": min(len(road[c]), COUNT_CAP)},
                    "geometry": {"type": "Point", "coordinates": [c[1], c[0]]}}
-                  for c in pub_cells]
+                  for c in sorted(pub_cells)]
     tpms_feats = [{"cell": [round(c[1], 6), round(c[0], 6)], "unique": len(v)}
-                  for c, v in tpms.items() if len(v) >= kmin and keep(c)]
+                  for c, v in sorted(tpms.items()) if len(v) >= kmin and keep(c)]
     # roughness rides on the SAME already-published cells (inherits their k-anonymity + geofence),
-    # so coloring them by vibration reveals no new location. Needs >=2 accel samples for a std.
+    # so coloring them by vibration reveals no new location. Needs >=2 accel samples for a std. The
+    # number of samples is never published: at a fixed rate it is time spent in the square.
     rough_feats = [{"type": "Feature",
-                    "properties": {"rms": round(statistics.pstdev(x["v"]), 3), "samples": len(x["v"])},
+                    "properties": {"rms": round(statistics.pstdev(x["v"]), 3)},
                     "geometry": {"type": "Point", "coordinates": [c[1], c[0]]}}
-                   for c, x in rough.items() if c in pub_cells and len(x["v"]) >= 2]
+                   for c, x in sorted(rough.items()) if c in pub_cells and len(x["v"]) >= 2]
 
     generated = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
@@ -293,9 +324,9 @@ def main():
             v = rf["bands"][i]
             rf_bands.append({"f0": edges[i], "f1": edges[i + 1], "db": round(statistics.median(v), 1), "n": len(v)})
     rf_density = [{"type": "Feature",
-                   "properties": {"power_db": round(statistics.mean(x["p"]), 1), "count": len(x["d"])},
+                   "properties": {"power_db": round(statistics.mean(x["p"]), 1), "count": min(len(x["d"]), COUNT_CAP)},
                    "geometry": {"type": "Point", "coordinates": [c[1], c[0]]}}
-                  for c, x in rf["cell"].items() if len(x["d"]) >= kmin and keep(c)]
+                  for c, x in sorted(rf["cell"].items()) if len(x["d"]) >= kmin and keep(c)]
     rf_census = {
         "generated": generated,
         "snapshots": len(rf["bands"].get(0, [])),

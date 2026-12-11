@@ -32,12 +32,14 @@ Reads raw drives, emits **only** aggregate, de-identified artifacts. Config in `
 | Rule | What it does |
 |---|---|
 | **fuzz** | snap every point to a coarse grid (`grid_deg`, ~300 m) — *no precise track is ever emitted* |
-| **geofence** | drop any cell within `geofence_radius_m` of home |
+| **geofence** | drop any cell that overlaps a private zone, even by a corner |
 | **k-anonymity** | publish a cell only if seen in **≥ `k_min` distinct drives** (TPMS: ≥ `k_min` distinct sensor IDs) — one drive can never reveal a place |
+| **cap** | never publish a drive count above **8** (`COUNT_CAP`), and never publish how many samples a cell holds — the busiest cells all look alike, so the map can't point at where the car parks |
+| **order** | list cells by position, never in the order they were driven — that order is the route |
 | **delay** | include a drive only if older than `delay_days` |
 | **allowlist** | `"all"`, or an explicit list of drive_ids |
 
-Outputs (to the site's `car-daq/data/`): `tracks.geojson` (cell centers + distinct-drive counts),
+Outputs (to the site's `car-daq/data/`): `tracks.geojson` (cell centers + distinct-drive counts, capped at 8),
 `tpms_density.json` (cell centers + distinct-*vehicle* counts — **never IDs**), `stats.json` (totals).
 Your choices are baked in: **aggregate + fuzzed only** (no personal precise track ever), **RF as
 aggregate heatmap only** (counts, never IDs). With just home-area drives so far, k-anonymity correctly
