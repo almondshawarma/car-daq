@@ -8,6 +8,9 @@ filtering, and finally an estimate of something you can't see directly. A car tu
 estimate road roughness, and a $25 radio can survey the spectrum along a road. So this is my practice instrument, and it's open hardware
 so anyone can build one.
 
+![The public map of College Station switching between three layers: where the car has been, how bumpy the roads were, and
+the tire sensors it heard](docs/img/map-layers.webp)
+
 ## Try it
 
 No car needed. The tests run the publishing step on made-up drives:
@@ -20,12 +23,27 @@ python -m pytest tests
 
 ## How it works
 
+```mermaid
+flowchart LR
+  S["Sensors<br/>GPS · IMU · weather<br/>radio · CAN, read-only"] --> P["Raspberry Pi<br/>civic-recorder"]
+  P -->|"civic-autosync,<br/>when online"| H[("Home server<br/>every drive, private")]
+  H -->|nightly| G{"Scrub gate<br/>publish.py"}
+  G -->|"check passes"| M["Public map"]
+```
+
 Follow one GPS fix. On the Pi, `civic-recorder` writes it to the drive's `track.jsonl`, next to the motion sensor (IMU), weather sensor
 and radio logs. When the Pi gets online, it turns the drive into a trip and `civic-autosync` copies both to a home server
 (`deploy/civic/offload/`). Every night, `publish/publish-refresh.sh` runs the scrub gate (`publish.py`): it snaps the fix to a 300 m
 square, drops any square that touches a private zone, keeps only squares that at least three separate drives passed through, and caps
 every count at 8. A second script checks that output before anything is pushed. Only those squares reach the site. The rules are in
 [`docs/PUBLISH.md`](docs/PUBLISH.md).
+
+The Pi also serves a live page on its own Wi-Fi:
+
+![Simulated: the in-car GPS page during a made-up drive across the Golden Gate Bridge, with speed, motion and weather updating
+and the trail growing on the map](docs/img/hub-gps-simulated.webp)
+
+*Simulated, sped up 4×. The location and readings are made up.*
 
 ## What isn't working yet
 

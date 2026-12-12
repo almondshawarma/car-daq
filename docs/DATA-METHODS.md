@@ -65,6 +65,19 @@ heart of navigation (§8).
   trustworthy to the microsecond. That's why the BOM insists on a GPS with a PPS pin. The
   phone (NTP-synced, ~1 s) and the dashcam (GPS-disciplined) agreeing to ~a second is why we
   can align them by UTC at all (§9).
+- **What the rig's clock actually does.** In practice the Pi's clock often isn't right yet when a
+  drive starts, and sometimes it corrects itself partway through:
+
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="img/clock-offsets-dark.svg">
+    <img src="img/clock-offsets-light.svg" alt="Dot chart on a log scale of the gap between GPS time and the Pi's clock at the start of
+    each of 84 drives, August to November 2026. 42 are within a minute and 42 are more than a minute off, some by over ten days.
+    Twelve drives have a line showing the clock jumped partway through.">
+  </picture>
+
+  GPS time (`ts`) comes from the satellites, so it is always right. The Pi's own clock (`t_log`, and the IMU's `t`) is the one
+  that's wrong. That's why `publish/trip_to_drive.py` joins IMU readings to GPS fixes on the Pi's clock, where both are wrong by
+  the same amount, and never across the two clocks.
 
 ---
 
