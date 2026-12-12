@@ -94,3 +94,36 @@ def test_a_square_wholly_inside_or_around_a_zone_is_private():
     around = {"polygon": [[10.1, 20.1], [10.3, 20.1], [10.3, 20.3], [10.1, 20.3]]}
     tiny = {"polygon": [[10.2005, 20.2005], [10.2007, 20.2005], [10.2006, 20.2007]]}
     assert publish.touches_zone(SQUARE, around, G) and publish.touches_zone(SQUARE, tiny, G)
+
+
+@pytest.mark.parametrize("decode, band", [
+    ({"freq": 315.0}, "315"),
+    ({"freq1": 314.95, "freq2": 315.05}, "315"),     # two-tone sensors carry no "freq"
+    ({"freq1": 433.9}, "433"),
+    ({}, "other"),
+])
+def test_tire_sensors_are_banded_by_their_carrier(decode, band):
+    assert publish.band_of(publish.carrier_mhz(decode)) == band
+
+
+def verify(config):
+    import subprocess
+    gate = Path(publish.__file__).with_name("verify_geofence.py")
+    return subprocess.run([sys.executable, str(gate), str(config)], capture_output=True, text=True)
+
+
+def test_the_gate_passes_clean_output_and_blocks_a_leak(tmp_path, monkeypatch):
+    run(tmp_path, monkeypatch, [[BUSY]] * 5)
+    config, tracks = tmp_path / "config.json", tmp_path / "out" / "tracks.geojson"
+    assert verify(config).returncode == 0
+
+    doc = json.loads(tracks.read_text())
+    doc["features"].append({"type": "Feature", "properties": {"count": 3},
+                            "geometry": {"type": "Point", "coordinates": [HOME[1], HOME[0]]}})
+    tracks.write_text(json.dumps(doc))
+    assert verify(config).returncode == 1                       # a square at home
+
+    doc["features"] = doc["features"][:1]
+    doc["features"][0]["properties"]["count"] = 40
+    tracks.write_text(json.dumps(doc))
+    assert verify(config).returncode == 1                       # a count above the cap

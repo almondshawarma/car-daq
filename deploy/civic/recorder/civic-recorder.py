@@ -38,6 +38,7 @@ SWEEP_EDGES = [SWEEP_F0 + i * (SWEEP_F1 - SWEEP_F0) / SWEEP_NB for i in range(SW
 SWEEP_EMIT_MAX = 30.0                                  # emit at least this often, even mid-pass (safety)
 GPS_PERIOD = 1.0
 IMU_HZ = 50.0                                  # accel/gyro sample rate (braking/cornering g's)
+STALE_READS = int(IMU_HZ)                      # 1 s of identical IMU readings = frozen sensor -> reset
 ENV_PERIOD = 1.0                              # BME280 temp/pressure/humidity
 
 now_iso = lambda: datetime.now(timezone.utc).isoformat()
@@ -289,12 +290,24 @@ def imu_loop(imu):
     every = max(1, int(IMU_HZ // 5))           # publish live + flush at ~5 Hz
     n = 0
     fails = 0                                  # consecutive read failures (SHTP desync / brownout)
+    last, same = None, 0                       # run of identical readings
     with open(IMU, "a") as f:
         while True:
             t0 = time.time()
             try:
                 with _bus_lock:
                     r = imu.read()
+                # A stuck sensor raises nothing: the driver keeps handing back its last report.
+                # Thirteen noisy channels never repeat exactly for a second, so a run that long is
+                # a freeze (one drive logged the same reading 300,655 times). Treat it as a failed
+                # read: it isn't logged, and the reset below brings the sensor back.
+                key = tuple(v for k, v in r.items() if k != "amag")
+                same = same + 1 if key == last else 0
+                last = key
+                if same >= STALE_READS:
+                    if same == STALE_READS:
+                        print(f"IMU frozen: {STALE_READS} identical readings in a row", flush=True)
+                    raise RuntimeError("IMU frozen")
                 fails = 0
             except Exception:
                 fails += 1

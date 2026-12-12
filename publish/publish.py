@@ -121,6 +121,15 @@ def band_of(freq):
     return "other"
 
 
+def carrier_mhz(x):
+    """rtl_433's frequency for a decode. Two-tone (FSK) sensors report the tones as freq1/freq2 and no
+    freq; their carrier sits between the two."""
+    if x.get("freq") is not None:
+        return x["freq"]
+    tones = [x[k] for k in ("freq1", "freq2") if isinstance(x.get(k), (int, float))]
+    return sum(tones) / len(tones) if tones else None
+
+
 def to_psi(x):
     for k, mul in (("pressure_PSI", 1.0), ("pressure_psi", 1.0),
                    ("pressure_kPa", 0.1450377), ("pressure_bar", 14.50377)):
@@ -202,7 +211,7 @@ def main():
             mid = (str(x.get("model")), str(x.get("id")))       # a unique sensor
             cen["ids"].add(mid)
             cen["by_model"].setdefault(str(x.get("model") or "unknown"), set()).add(mid)
-            cen["by_band"][band_of(x.get("freq"))].add(mid)
+            cen["by_band"][band_of(carrier_mhz(x))].add(mid)
             psi = to_psi(x)
             if psi is not None:
                 cen["psi"].append(psi)

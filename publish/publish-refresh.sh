@@ -22,7 +22,14 @@ TRIPS="${TRIPS:-/mnt/data/helios/car/trips}"
 # drives_dir is the single source of truth (read from the config): the adapter writes there, publish.py reads there.
 DRIVES="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["drives_dir"])' "$CONFIG")"
 
-git -C "$CAR_DAQ" pull --ff-only --quiet 2>/dev/null || true   # latest scrub gate + adapter
+echo "== publish-refresh $(date -u +%FT%TZ)"
+exec 9>"${TMPDIR:-/tmp}/publish-refresh.lock"
+flock -n 9 || { echo "another refresh is running — skipping"; exit 0; }
+
+# latest scrub gate + adapter. A failed pull doesn't stop the run, but it must not be silent: after a
+# history rewrite or rename, the old code would keep publishing.
+git -C "$CAR_DAQ" pull --ff-only --quiet || echo "WARNING: could not update $CAR_DAQ — publishing with the code already there"
+echo "scrub gate code: $(git -C "$CAR_DAQ" log -1 --format='%h %cs %s')"
 
 echo "[1/4] adapt private trips -> drive schema  ($TRIPS -> $DRIVES)"
 python3 "$CAR_DAQ/publish/trip_to_drive.py" "$TRIPS" "$DRIVES"
@@ -33,7 +40,13 @@ git -C "$SITE" pull --ff-only --quiet || { echo "daq-site out of sync — resolv
 echo "[3/4] scrub gate -> $SITE/car-daq/data/"
 python3 "$CAR_DAQ/publish/publish.py" "$CONFIG"
 
-echo "[4/4] commit + push the scrubbed aggregate"
+echo "[4/4] check the output, then commit + push the scrubbed aggregate"
+# the last line of defense: nothing touching a private zone, no count above the cap. On a FAIL the
+# output stays unpushed (and is reset, so a stale leak can't ride along on the next run).
+if ! python3 "$CAR_DAQ/publish/verify_geofence.py" "$CONFIG"; then
+  git -C "$SITE" checkout -- car-daq/data && git -C "$SITE" clean -fdq car-daq/data
+  echo "NOT published: the privacy check failed."; exit 1
+fi
 cd "$SITE"
 git add car-daq/data
 if git diff --cached --quiet; then
