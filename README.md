@@ -1,50 +1,47 @@
 # Car DAQ
 
-Turning a **2023 Honda Civic Sport Hatchback** into an open-hardware mobile scientific instrument —
-logging vehicle dynamics, road quality, RF environment, and air quality on every drive, and publishing
-the data. Part of a self-hosted homelab.
+A Raspberry Pi in a 2023 Honda Civic that logs where the car goes, how it moves, and the radio around it on every drive, then publishes
+an anonymized map of the results at [daq.amansharmanuclear.com](https://daq.amansharmanuclear.com).
 
-## Motivation
+I study nuclear engineering, and I want to work on plasma diagnostics. A diagnostic is a chain: a sensor, then conditioning, digitizing,
+filtering, and finally an estimate of something you can't see directly. A car turns out to need the same chain. A $15 accelerometer can
+estimate road roughness, and a $25 radio can survey the spectrum along a road. So this is my practice instrument, and it's open hardware
+so anyone can build one.
 
-The tools to do real science aren't locked inside university labs. A $15 accelerometer produces road-roughness
-data that transportation departments collect with $80,000 profilometers; a $25 RTL-SDR captures the same
-spectrum as professional analyzers. The instrument is no longer the bottleneck — **building the pipeline and
-publishing the data is.** This is the same signal chain (sensor → conditioning → digitization → filtering →
-feature extraction → state estimation) that underlies a plasma diagnostic; it just happens to measure a car.
-**Open by design** so anyone can build one — federated citizen science.
+## Try it
 
-## What's here
+No car needed. The tests run the publishing step on made-up drives:
 
-- `hardware/` : KiCad schematics/PCB (the carrier board, then integrated versions), datasheets, wiring.
-- `analysis/` : parsers, sensor drivers, the logger, and derived-quantity notebooks (IMU fusion, IRI, CAN decode).
-- `docs/` : [`BUILD-GUIDE`](docs/BUILD-GUIDE.md) · [`PI-SETUP`](docs/PI-SETUP.md) (bring-up) · [`SDR-HUB`](docs/SDR-HUB.md) (in-car SDR/hub) · [`ROADMAP`](docs/ROADMAP.md) (ops + data model + projects) · [`THEORY`](docs/THEORY.md) (the physics/math) · BOM.
-- `deploy/civic/` : the in-car service stack (Docker) — hub, OpenWebRX, ADS-B, rtl_433, control plane, GPS dashboard.
-- `scripts/` : `pi-bootstrap.sh` — idempotent one-shot Pi provisioning (buses, toolchain, gpsd, Tailscale, Docker/SDR).
-- `CLAUDE.md` : project + homelab briefing for AI-assisted sessions.
+```bash
+git clone https://github.com/almondshawarma/car-daq && cd car-daq
+pip install pytest
+python -m pytest tests
+```
 
-## Background
+## How it works
 
-The vehicle bus is **classic 500 kbit/s CAN** (Honda Bosch B; openpilot-supported, so a `commaai/opendbc` DBC
-exists). CAN is read **read-only** and decoded with `python-can` + `cantools`. Sensor fusion (accel + gyro +
-mag → attitude via Madgwick/Kalman; GPS + IMU → dead-reckoning) turns raw channels into higher-order
-determinations: road roughness (IRI), understeer/oversteer, braking/cornering technique, vibration
-spectroscopy, air-quality and RF maps. See `docs/` and the vault `BUILD-GUIDE.md`.
+Follow one GPS fix. On the Pi, `civic-recorder` writes it to the drive's `track.jsonl`, next to the motion sensor (IMU), weather sensor
+and radio logs. When the Pi gets online, it turns the drive into a trip and `civic-autosync` copies both to a home server
+(`deploy/civic/offload/`). Every night, `publish/publish-refresh.sh` runs the scrub gate (`publish.py`): it snaps the fix to a 300 m
+square, drops any square that touches a private zone, keeps only squares that at least three separate drives passed through, and caps
+every count at 8. A second script checks that output before anything is pushed. Only those squares reach the site. The rules are in
+[`docs/PUBLISH.md`](docs/PUBLISH.md).
 
-## Status / Next steps
+## What isn't working yet
 
-- **Done:** server-side foundation on the Obelisk (InfluxDB `car` bucket, `car_ingest.py`, Grafana dashboard);
-  v1 BOM + build ladder speced; CAN bus type verified (classic, not FD).
-- **Done:** Pi 5 (`civic`) headless bring-up — GPS (3D fix) + gpsd, I²C/SPI enabled, Tailscale, key-based SSH.
-  Fully reproducible via [`docs/PI-SETUP.md`](docs/PI-SETUP.md) + [`scripts/pi-bootstrap.sh`](scripts/pi-bootstrap.sh).
-- **Have:** VIOFO A229 Plus dashcam; Pi 5 (4 GB); VK-162 GPS, GY-521 IMU, GY-BME280, MCP2515.
-- **Next:** F-M jumpers → breadboard the I²C sensors + MCP2515 CAN tap (Rung 1) → first real drive → the
-  integrated logger (Rung 2) → PCB (Rung 4) → enclosure (Rung 5).
+- The CAN bus tap (MCP2518FD) starts up fine but receives no frames, even while an OBD dongle on the same port reads the car. The fault
+  is somewhere in our receive path.
+- The IMU froze or was misdated on every drive from August 22 to November. The recorder now resets a frozen sensor, but that hasn't
+  been tested on a real drive yet.
+- The radio (RTL-SDR) browns out when it shares a USB bus with the SSD.
 
-## See also
+## Where to go next
 
-- the homelab (Hyperion curiosity engine's "instrument bridge" consumes DAQ anomalies).
-- `commaai/opendbc` (Civic CAN DBC), `commaai/panda` (reference CAN hardware/firmware), sigrok/PulseView.
+- Build one: [`docs/BUILD-GUIDE.md`](docs/BUILD-GUIDE.md), then [`docs/PI-SETUP.md`](docs/PI-SETUP.md).
+- The in-car radio hub: [`docs/SDR-HUB.md`](docs/SDR-HUB.md).
+- The physics and math behind the derived quantities: [`docs/THEORY.md`](docs/THEORY.md).
+- The car's CAN messages are decoded with [commaai/opendbc](https://github.com/commaai/opendbc), read-only. We never transmit.
 
 ## License
 
-Software: **MIT** · Hardware: **CERN-OHL-S** · Docs: **CC-BY-SA** (see `LICENSE`).
+Software: MIT. Hardware: CERN-OHL-S. Docs: CC-BY-SA. See [`LICENSE`](LICENSE).

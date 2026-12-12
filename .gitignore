@@ -44,3 +44,5 @@ publish/config.json        # holds home location — NEVER commit (use config.ex
 
 # ── Internal working notes (AI-session handoffs) — never publish ──────────────
 docs/HANDOFF.md
+# ── Third-party KiCad template, cloned locally, not redistributed (no license) ──
+hardware/RPi5-HATplus/

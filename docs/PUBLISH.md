@@ -94,10 +94,14 @@ It converts private trips (`trip_to_drive.py`), scrubs (`publish.py`: fuzz + geo
 delay), and pushes the aggregate to `~/daq-site` → Vercel redeploys. Paths override via
 `CAR_DAQ` / `DAQ_SITE` / `PUBLISH_CONFIG` / `TRIPS`.
 
-**4. Automate (cron)** — nightly, after the day's trips have synced:
+**4. Automate (cron)** — nightly, after the day's trips have synced. Pull first, so the run uses the
+newest refresh script as well as the newest scrub gate:
 ```cron
-30 5 * * *  /home/amans/publish-work/car-daq/publish/publish-refresh.sh >> /home/amans/publish-work/publish.log 2>&1
+40 9 * * *  cd ~/publish-work/car-daq && git pull --ff-only -q; /bin/bash publish/publish-refresh.sh >> ~/publish-work/publish.log 2>&1
 ```
+Before anything is pushed, the refresh runs `verify_geofence.py` on every located output. If a cell
+touches a private zone or a count is above the cap, it pushes nothing, resets the output and exits 1.
+A failed `git pull` prints a WARNING in `publish.log` instead of passing silently.
 Install with `crontab -e`. After that you **never push by hand** — it's automatic; "how often" = the
 cron cadence. With only home-area drives so far, k-anonymity correctly publishes *nothing* until
 enough distinct, non-home drives accumulate.

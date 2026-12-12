@@ -11,6 +11,6 @@
   "k_min":             3,
   "delay_days":        3,
   "allowlist":         "all",
-  "drives_dir":        "/mnt/data/helios/car/publish-drives",
-  "out_dir":           "/home/amans/daq-site/car-daq/data"
+  "drives_dir":        "/path/to/publish-drives",
+  "out_dir":           "/path/to/site/car-daq/data"
 }
