@@ -1,0 +1,397 @@
+<!doctype html>
+<html lang="en" data-theme="dark"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Privacy zones | Car DAQ</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/leaflet.css">
+<link rel="stylesheet" href="/tokens.css">
+<style>
+/* Looks like daq.amansharmanuclear.com: its colors and sizes come from web/tokens.css (generated, don't edit), and the layout
+   follows its car page. Words on the left, the map on the right, hairlines instead of boxes, and data drawn as dots.
+   The fonts are served from here so that opening this page tells nobody anything. Zones Serif is Source Serif 4, cut down (web/README.md). */
+@font-face { font-family: "Zones Serif"; font-weight: 300; src: url(/zones-serif-light.woff2) format("woff2"); }
+@font-face { font-family: "Zones Serif"; font-weight: 400; src: url(/zones-serif-regular.woff2) format("woff2"); }
+@font-face { font-family: "B612"; font-weight: 400; src: url(/b612-regular.woff2) format("woff2"); }
+:root { --font-body: "Zones Serif", Georgia, serif; --page: var(--near-black); --text: var(--cream); --heading: var(--hot-white); --quiet: var(--stone); --accent: var(--solar-amber);
+  --rule: var(--night-rule); --faint: var(--dusk); --cut: var(--field-blue-bright); --most: var(--hot-glow); --side: max(6vw, 20px); color-scheme: dark;
+  --tiles: invert(1) hue-rotate(180deg) grayscale(.85) brightness(.8) contrast(.95); }
+:root[data-theme="light"] { --page: var(--ground-white); --text: var(--ink-black); --heading: var(--ink-black); --quiet: var(--paper-stone);
+  --accent: var(--solar-amber-paper); --rule: var(--paper-rule); --faint: var(--paper-dusk); --cut: var(--field-blue-paper); --most: #8A4208;
+  color-scheme: light; --tiles: grayscale(.7) brightness(1.04); }
+
+*, *::before, *::after { box-sizing: border-box; min-width: 0; }
+[hidden] { display: none !important; }
+html { background: var(--page); }
+body { margin: 0; background: var(--page); color: var(--text); font: 400 var(--size-body)/1.6 var(--font-body); }
+h1, h2, p, ul { margin: 0; padding: 0; }
+h1, h2 { color: var(--heading); font-weight: 300; text-wrap: balance; }
+h1 { font-size: var(--size-h1); line-height: 1.07; letter-spacing: -.022em; }
+h2 { font-size: var(--size-h3); line-height: 1.25; letter-spacing: -.008em; }
+ul { list-style: none; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.note { font-size: var(--size-note); line-height: 1.5; color: var(--quiet); }
+.num { font-family: var(--font-readout); color: var(--heading); font-variant-numeric: tabular-nums; }
+.say { font-size: var(--size-note); line-height: 1.5; color: var(--heading); overflow-wrap: anywhere; }
+
+.nav { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px 28px; padding: 26px var(--side); }
+.nav a, .nav button { color: inherit; text-decoration: none; padding: 6px 0; border: 0; background: none; font: inherit; cursor: pointer; }
+.nav a:hover, .nav button:hover { text-decoration: underline; }
+.nav .me { font-size: var(--size-lead); color: var(--heading); }
+.links { display: flex; flex-wrap: wrap; gap: 6px 28px; }
+
+main { display: grid; grid-template-columns: minmax(340px, 36%) minmax(0, 1fr); gap: 0 5%; padding: 16px var(--side) 0; align-items: start; }
+.words > section { margin-top: 56px; }
+.words section > * + * { margin-top: 16px; }
+.sub { margin-top: 20px; }
+#map { position: sticky; top: 24px; height: calc(100vh - 48px); background: var(--page); font: var(--size-note)/1.4 var(--font-body); }
+#map .leaflet-tile-pane { filter: var(--tiles); }
+#map .leaflet-control-attribution { background: var(--page); color: var(--quiet); font-size: 14px; padding: 2px 8px; }
+#map .leaflet-control-attribution a { color: var(--quiet); }
+#map .leaflet-bar { border: 1px solid var(--rule); box-shadow: none; }
+#map .leaflet-bar a { background: var(--page); color: var(--heading); border-color: var(--rule); width: 40px; height: 40px; font: var(--size-lead)/40px var(--font-readout); }
+
+/* things you press are underlined words, and things you type into are a line */
+.do { min-height: 44px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+  text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 5px; }
+.do:hover { color: var(--heading); text-decoration-thickness: 2px; }
+.do.main { font-size: var(--size-lead); color: var(--heading); }
+.do.small { font-size: var(--size-note); color: var(--quiet); }
+.do:disabled { opacity: .4; cursor: default; text-decoration: none; }
+.row { display: flex; flex-wrap: wrap; gap: 0 28px; }
+label { display: block; }
+input[type=text], input[type=search], select { display: block; width: 100%; min-height: 44px; padding: 6px 0; border: 0; border-bottom: 1px solid var(--faint);
+  border-radius: 0; background: none; color: var(--heading); font: inherit; }
+input:focus, select:focus { outline: none; border-bottom-color: var(--accent); box-shadow: 0 1px 0 var(--accent); }
+::placeholder { color: var(--quiet); opacity: 1; }
+option { background: var(--page); color: var(--text); }
+input[type=range] { display: block; width: 100%; height: 44px; margin: 0; background: none; color: var(--text); cursor: pointer; -webkit-appearance: none; appearance: none; }
+input[type=range]:focus { box-shadow: none; } input[type=range]:focus-visible { outline: 2px solid var(--accent); }
+input::-webkit-slider-runnable-track { height: 1px; background: currentColor; }
+input::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; margin-top: -11px; border: 0; border-radius: 50%; background: var(--accent); }
+input::-moz-range-track { height: 1px; background: currentColor; }
+input::-moz-range-thumb { width: 22px; height: 22px; border: 0; border-radius: 50%; background: var(--accent); }
+.tick { display: flex; gap: 14px; align-items: flex-start; padding: 6px 0; cursor: pointer; }
+.tick input { -webkit-appearance: none; appearance: none; flex: none; width: 16px; height: 16px; margin: 7px 0 0; border: 1px solid var(--quiet); border-radius: 0; cursor: inherit; }
+.tick input:checked { border-color: var(--accent); background: linear-gradient(var(--accent), var(--accent)) center / 8px 8px no-repeat; }
+.tick input:disabled { opacity: .55; cursor: default; }
+
+#found li, #zones li { border-top: 1px solid var(--rule); padding: 8px 0; }
+#found .do { width: 100%; padding: 6px 0; font-size: var(--size-note); line-height: 1.5; }
+#zones input[type=text] { font-size: var(--size-lead); border-bottom-color: transparent; }
+#zones input[type=text]:hover { border-bottom-color: var(--rule); } #zones input[type=text]:focus { border-bottom-color: var(--accent); }
+#zones li.on { border-top-color: var(--accent); }
+.reads > div { display: grid; grid-template-columns: 84px 12px 1fr; gap: 14px; align-items: baseline; }
+.reads .num { font-size: var(--size-h3); line-height: 1.35; text-align: right; }
+.reads p { font-size: var(--size-note); line-height: 1.5; }
+.key { width: 12px; height: 12px; border-radius: 50%; align-self: center; justify-self: center; }
+.key.public { background: var(--accent); } .key.private { border: 1.5px solid var(--cut); } .key.waiting { width: 5px; height: 5px; background: var(--faint); }
+.key.exposed { background: var(--accent); box-shadow: 0 0 0 2px var(--page), 0 0 0 4px var(--heading); }
+#save { position: sticky; bottom: 0; z-index: 1; margin-top: 56px; padding: 14px 0 20px; background: var(--page); border-top: 1px solid var(--rule); }
+
+.hand { border-radius: 50%; background: var(--heading); border: 3px solid var(--page); cursor: grab; }
+.hand.mid { opacity: .55; border-width: 2px; }
+.here { color: var(--heading); font: 300 28px/24px var(--font-body); text-align: center; }
+
+@media (max-width: 860px) {
+  .nav { padding-top: 20px; padding-bottom: 20px; }
+  main { display: flex; flex-direction: column; align-items: stretch; padding-top: 0; }
+  .words { display: contents; } .words > * { order: 2; } .words > .top { order: 0; margin-top: 0; }
+  #map { order: 1; position: relative; top: 0; height: 56vh; margin-top: 28px; flex: none; }
+}
+</style></head><body>
+<header class="nav">
+  <a class="me" href="https://daq.amansharmanuclear.com/car-daq/" target="_blank" rel="noreferrer">Car DAQ</a>
+  <nav class="links" aria-label="Elsewhere"><a href="https://github.com/almondshawarma/car-daq/blob/main/CONTRIBUTING.md" target="_blank" rel="noreferrer">How to contribute</a><button id="theme" type="button">Light mode</button></nav>
+</header>
+<main>
+<div class="words">
+  <section class="top">
+    <h1>Keep home off the map</h1>
+    <p class="sub">Put a zone around anywhere you'd rather not show. Your original recordings stay whole, on your own computer.</p>
+  </section>
+
+  <section>
+    <form id="search"><label>Find an address, or paste coordinates
+      <input id="q" type="search" autocomplete="off" placeholder="street and city, or 39.74, -104.99"></label></form>
+    <ul id="found"></ul>
+    <p class="note">Pressing Enter sends what you typed to OpenStreetMap's search. Pasted coordinates aren't sent.</p>
+  </section>
+
+  <section>
+    <h2>Your zones</h2>
+    <ul id="zones"></ul>
+    <p id="none" class="note">There aren't any yet. Find a place above, or add one to the middle of the map.</p>
+    <div class="row" id="adders"><button class="do" id="addCircle" type="button">Add a circle</button><button class="do" id="addArea" type="button">Fence off an area</button></div>
+    <div id="drawing" hidden>
+      <p class="say">Click the map to place each corner of the fence.</p>
+      <div class="row"><button class="do main" id="finish" type="button" disabled>Finish the fence</button><button class="do" id="cancel" type="button">Cancel</button></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>What people would see</h2>
+    <label class="note">From <select id="view"></select></label>
+    <div id="effect"></div>
+    <label class="tick"><input id="tiles" type="checkbox" checked><span class="note">Show streets. OpenStreetMap can tell which area you're looking at.</span></label>
+  </section>
+
+  <section id="share" hidden>
+    <h2>Make a copy to share</h2>
+    <label>How much around the start and end should go? <span class="num" id="endsN"></span>
+      <input id="ends" type="range" min="0" max="3000" step="100"></label>
+    <label class="tick"><input id="date" type="checkbox"><span>Hide the date and time of day, and keep the month</span></label>
+    <p class="note">Sensors to include</p>
+    <div id="sensors"></div>
+    <p id="why" class="say" hidden></p>
+    <p class="note">Dashcam video, radio logs, VIN and odometer are always left out. Your speed can't be hidden, because anyone can
+      work it out from the GPS points that stay.</p>
+    <label>Your name in the dataset <input id="handle" type="text" autocomplete="off" maxlength="39" placeholder="your GitHub username"></label>
+    <button class="do main" id="make" type="button">Make the copy</button>
+    <p id="made" class="say" role="status"></p>
+  </section>
+
+  <div id="save" hidden>
+    <p id="tell" class="say" role="status"></p>
+    <div class="row" id="saver"><button class="do main" id="saveB" type="button">Save zones</button><button class="do" id="undo" type="button">Discard changes</button></div>
+  </div>
+</div>
+<div id="map" aria-label="Map of your private zones and drives"></div>
+</main>
+<script src="/leaflet.js"></script>
+<script nonce="__NONCE__">
+const $ = id => document.getElementById(id), key = new URLSearchParams(location.search).get("k") || "";
+const num = n => n.toLocaleString("en-US"), css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const SENSOR = {imu: "Motion (acceleration and turning)", mag: "Compass", obd: "Engine data", can: "Car network data", env: "Temperature, humidity and pressure"};
+let zones = [], saved = "[]", picked = -1, fence = null, state, last = {}, exposed = 0, want = new Set();
+
+async function api(path, body = {}) {
+  let r;
+  try { r = await fetch("/api/" + path, {method: "POST", headers: {"X-Key": key}, body: JSON.stringify(body)}); }
+  catch { throw Error("The zones program has stopped. Start it again and open the new link."); }
+  const d = await r.json();
+  if (!r.ok) throw Error(d.error);
+  return d;
+}
+
+// ---- light and dark, like the site ----
+const light = () => document.documentElement.dataset.theme === "light";
+function theme(to) { document.documentElement.dataset.theme = to; $("theme").textContent = light() ? "Dark mode" : "Light mode"; }
+try { theme(localStorage.getItem("theme") === "light" ? "light" : "dark"); } catch {}
+$("theme").onclick = () => { theme(light() ? "dark" : "light"); try { localStorage.setItem("theme", light() ? "light" : "dark"); } catch {} drawShapes(); drawData(); };
+
+// ---- map ----
+const map = L.map("map", {preferCanvas: true, doubleClickZoom: false}).setView([39, -97], 4);
+map.createPane("zones").style.zIndex = 450;
+const above = L.svg({pane: "zones"});
+map.attributionControl.setPrefix('<a href="https://leafletjs.com" target="_blank" rel="noreferrer">Leaflet</a>');
+const street = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>'}).addTo(map);
+const data = L.layerGroup().addTo(map), shapes = L.layerGroup().addTo(map), hands = L.layerGroup().addTo(map), pin = L.layerGroup().addTo(map);
+$("tiles").onchange = e => e.target.checked ? street.addTo(map) : street.remove();
+
+const corners = z => z.polygon || [[z.min_lat, z.min_lon], [z.min_lat, z.max_lon], [z.max_lat, z.max_lon], [z.max_lat, z.min_lon]];
+const boundsOf = z => "radius_m" in z ? L.latLng(z.lat, z.lon).toBounds(2 * z.radius_m) : L.latLngBounds(corners(z));
+const hand = (at, title, mid) => L.marker(at, {draggable: !fence, title, icon: L.divIcon({className: mid ? "hand mid" : "hand", iconSize: mid ? [14, 14] : [22, 22]})}).addTo(hands);
+
+function drawShapes() {
+  shapes.clearLayers();
+  const white = css("--heading");
+  zones.forEach((z, i) => {
+    const style = {renderer: above, color: white, weight: i === picked ? 2 : 1, fillColor: white, fillOpacity: .05};
+    const s = "radius_m" in z ? L.circle([z.lat, z.lon], {...style, radius: z.radius_m}) : L.polygon(corners(z), style);
+    s.on("click", e => { if (!fence) { L.DomEvent.stop(e); pick(i); } }).addTo(shapes);
+  });
+  if (fence) L.polyline(fence, {renderer: above, color: white, weight: 1, dashArray: "2 6", interactive: false}).addTo(shapes);
+}
+
+function drawHands() {
+  hands.clearLayers();
+  if (fence) { fence.forEach(p => hand(p, "", true)); return; }
+  const z = zones[picked];
+  if (!z) return;
+  if ("radius_m" in z) {
+    hand([z.lat, z.lon], "Drag to move this zone").on("drag", e => { z.lat = e.latlng.lat; z.lon = e.latlng.lng; moved(); });
+  } else if (z.polygon) {
+    z.polygon.forEach((p, i) => {
+      const next = z.polygon[(i + 1) % z.polygon.length];
+      hand(p, "Drag to move. Right-click to remove.")
+        .on("drag", e => { z.polygon[i] = [e.latlng.lat, e.latlng.lng]; moved(); }).on("dragend", drawHands)
+        .on("contextmenu", () => { if (z.polygon.length > 3) { z.polygon.splice(i, 1); drawHands(); moved(); } });
+      let added = false;
+      hand([(p[0] + next[0]) / 2, (p[1] + next[1]) / 2], "Drag to add a corner", true).on("drag", e => {
+        z.polygon.splice(i + 1, added ? 1 : 0, [e.latlng.lat, e.latlng.lng]); added = true; moved();
+      }).on("dragend", drawHands);
+    });
+  } else {
+    [["min_lat", "min_lon"], ["max_lat", "max_lon"]].forEach(([a, b]) =>
+      hand([z[a], z[b]], "Drag to resize").on("drag", e => { z[a] = e.latlng.lat; z[b] = e.latlng.lng; moved(); }));
+  }
+}
+
+const canvas = new MutationObserver(() => document.querySelectorAll("#map canvas:not([aria-label])").forEach(c => c.setAttribute("aria-label", "Your drives, as dots. The counts are under What people would see.")));
+canvas.observe($("map"), {childList: true, subtree: true});
+
+// ---- zones ----
+function moved() { drawShapes(); refresh(); }
+function pick(i, zoom) {
+  picked = i; list(); drawShapes(); drawHands();
+  if (zoom && zones[i]) map.fitBounds(boundsOf(zones[i]), {padding: [60, 60], maxZoom: 16});
+}
+function add(z) { zones.push(z); pick(zones.length - 1, true); refresh(); }
+
+// A circle with your home at its exact middle points straight at your home, so start it off to one side.
+function offCentre(lat, lon, radius_m) {
+  const d = radius_m * (.25 + .3 * Math.random()), a = 2 * Math.PI * Math.random();
+  return {lat: lat + d * Math.cos(a) / 111320, lon: lon + d * Math.sin(a) / (111320 * Math.cos(lat * Math.PI / 180)), radius_m, _label: "private zone"};
+}
+
+const button = (text, onclick, cls = "do small") => make("button", {type: "button", className: cls, textContent: text, onclick});
+function list() {
+  $("none").hidden = zones.length > 0;
+  $("zones").replaceChildren(...zones.map((z, i) => {
+    const li = make("li", {className: i === picked ? "on" : ""});
+    const name = make("input", {type: "text", value: z._label || "", maxLength: 80, ariaLabel: "Zone name"});
+    name.onfocus = () => { picked = i; [...$("zones").children].forEach((e, j) => e.classList.toggle("on", j === i)); drawShapes(); drawHands(); };
+    name.oninput = () => { z._label = name.value; dirty(); };
+    li.append(name);
+    if ("radius_m" in z) {
+      const n = make("span", {className: "num"}), small = make("p", {className: "say", textContent: "A circle this small nearly points at the building. 300 m or more hides it better."});
+      const r = make("input", {type: "range", min: 100, max: Math.max(5000, z.radius_m), step: 50, value: z.radius_m});
+      const say = () => { n.textContent = num(Math.round(z.radius_m)) + " m"; small.hidden = z.radius_m >= 300; };
+      r.oninput = () => { z.radius_m = +r.value; say(); moved(); };
+      say(); li.append(make("label", {className: "note"}, "How far out? ", n, r), small);
+    }
+    li.append(make("div", {className: "row"}, button("Show on the map", () => pick(i, true)), button("Remove", () => { zones.splice(i, 1); pick(-1); refresh(); })));
+    return li;
+  }));
+}
+
+$("addCircle").onclick = () => { const c = map.getCenter(); add({lat: c.lat, lon: c.lng, radius_m: 800, _label: "private zone"}); };
+function drawing(on) {
+  fence = on ? [] : null; picked = -1;
+  $("drawing").hidden = !on; $("adders").hidden = on; $("finish").disabled = true;
+  map.getContainer().style.cursor = on ? "crosshair" : "";
+  list(); drawShapes(); drawHands();
+}
+$("addArea").onclick = () => drawing(true);
+$("cancel").onclick = () => drawing(false);
+$("finish").onclick = () => { const polygon = fence; drawing(false); add({polygon, _label: "private area"}); };
+map.on("click", e => { if (!fence) return; fence.push([e.latlng.lat, e.latlng.lng]); $("finish").disabled = fence.length < 3; drawShapes(); drawHands(); });
+addEventListener("keydown", e => { if (e.key === "Escape" && fence) drawing(false); });
+
+// ---- search ----
+function found(lat, lon) {
+  $("found").replaceChildren(); pin.clearLayers();
+  L.marker([lat, lon], {interactive: false, icon: L.divIcon({className: "here", html: "+", iconSize: [24, 24]})}).addTo(pin);
+  add(offCentre(lat, lon, 800));
+  tell("Added an 800 m circle around it, off-center on purpose so its middle doesn't give the address away. Drag the dot or change how far out it goes.");
+}
+$("search").onsubmit = async e => {
+  e.preventDefault();
+  const q = $("q").value.trim(), m = q.match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
+  if (!q) return;
+  if (m && Math.abs(m[1]) <= 90 && Math.abs(m[2]) <= 180) return found(+m[1], +m[2]);
+  try {
+    const hits = await (await fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&q=" + encodeURIComponent(q))).json();
+    $("found").replaceChildren(...hits.map(h => make("li", {}, button(h.display_name, () => found(+h.lat, +h.lon), "do"))));
+    tell(hits.length ? "" : "No match. Try fewer words, or move the map there and add a circle.");
+  } catch { tell("Address search didn't answer. You can still paste coordinates, or move the map and add a circle."); }
+};
+
+// ---- what people would see ----
+const options = () => ({ends_m: +$("ends").value, hide_date: $("date").checked, sensors: [...want]});
+let busy = false, again = false;
+async function refresh() {                       // one request at a time, and the last change always gets drawn
+  dirty();
+  if (busy) { again = true; return; }
+  busy = true;
+  try {
+    do { again = false; last = await api("preview", {zones, trip: $("view").value, options: options()}); exposed = last.exposed || 0; dirty(); drawData(); words(last); } while (again);
+  } catch (e) { last = {}; exposed = 0; drawData(); $("effect").replaceChildren(make("p", {className: "say", textContent: e.message})); }
+  busy = false;
+}
+
+// The same dots, in the same three brightnesses, as the public map. Up close, each one also shows the square it stands for.
+function drawData() {
+  data.clearLayers();
+  const spot = (at, radius, o) => L.circleMarker(at, {radius, interactive: false, weight: 0, fillOpacity: .9, ...o}).addTo(data);
+  const ring = {fill: false, color: css("--cut"), weight: 1.5}, close = map.getZoom() >= 14, h = (last.grid || 0) / 2;
+  const tier = n => n >= 8 ? [6, css("--most")] : n >= 5 ? [5, css("--accent")] : [4, css("--quiet")], faint = css("--faint"), white = css("--heading");
+  for (const [la, lo, s, n] of last.cells || []) {
+    const [r, c] = s === "private" ? [4, css("--cut")] : s === "waiting" ? [1.5, faint] : tier(n);
+    if (close && s !== "waiting") L.rectangle([[la - h, lo - h], [la + h, lo + h]], {interactive: false, fill: false, color: c, weight: 1, opacity: .35}).addTo(data);
+    if (s === "exposed") spot([la, lo], r + 4, {fill: false, color: white, weight: 2});
+    spot([la, lo], r, s === "private" ? ring : {fillColor: c});
+  }
+  const amber = css("--accent");
+  for (const [la, lo, kept] of last.track || []) spot([la, lo], kept ? 2.5 : 2, kept ? {fillColor: amber} : {...ring, weight: 1});
+}
+let wasClose = false;
+map.on("zoomend", () => { const c = map.getZoom() >= 14; if (c !== wasClose) { wasClose = c; drawData(); } });
+
+const reads = rows => make("div", {className: "reads"}, ...rows.map(([k, text, n]) =>
+  make("div", {}, make("span", {className: "num", textContent: num(n)}), make("span", {className: "key " + k}), make("p", {textContent: text}))));
+const note = textContent => make("p", {className: "note", textContent, style: "margin-top:16px"});
+function words(d) {
+  if (d.cells) {
+    const rows = [["public", "squares on the public map, brighter with more drives", d.public], ["private", "hidden, because they touch one of your zones", d.private],
+      ["waiting", `waiting for ${d.k_min} separate drives, or too recent`, d.waiting]];
+    if (exposed) rows.splice(1, 0, ["exposed", "of those are hidden now, and these zones would show them", exposed]);
+    $("effect").replaceChildren(reads(rows), note(`A square is about 300 meters across. ${num(d.private_points)} of your ${num(d.points)} GPS points are in hidden ones, and you still have all of them.`));
+  } else if (d.track) {
+    $("effect").replaceChildren(reads([["public", "GPS points in the copy", d.kept], ["private", "left out", d.track.length - d.kept]]),
+      note(`That's ${d.minutes} of ${d.total_minutes} minutes. Every other sensor is cut at the same moments.`));
+    $("make").disabled = !d.kept;
+    $("why").hidden = !d.why; $("why").textContent = d.why;
+    $("sensors").replaceChildren(make("label", {className: "tick"}, make("input", {type: "checkbox", checked: true, disabled: true}), make("span", {textContent: "GPS, always"})),
+      ...d.sensors.filter(s => s !== "gps").map(s => {
+        const box = make("input", {type: "checkbox", checked: want.has(s)});
+        box.onchange = () => box.checked ? want.add(s) : want.delete(s);
+        return make("label", {className: "tick"}, box, make("span", {textContent: SENSOR[s]}));
+      }));
+  } else $("effect").replaceChildren(note(`There aren't any recordings in ${state.trips_dir} yet. You can still set up your zones.`));
+}
+$("view").onchange = async () => { $("share").hidden = !$("view").value; $("made").textContent = ""; await refresh(); fit(); };
+function fit() {
+  const b = L.latLngBounds((last.cells || last.track || []).map(p => [p[0], p[1]]));
+  if (!b.isValid()) zones.forEach(z => b.extend(boundsOf(z)));
+  if (b.isValid()) map.fitBounds(b, {padding: [30, 30]});
+}
+
+// ---- share ----
+const saysEnds = () => $("endsN").textContent = +$("ends").value ? num(+$("ends").value) + " m" : "none";
+$("ends").oninput = () => { saysEnds(); refresh(); };
+$("make").onclick = async () => {
+  $("make").disabled = true; $("made").textContent = "Making the copy…";
+  try {
+    const r = await api("share", {trip: $("view").value, zones, options: options(), handle: $("handle").value.trim()});
+    $("made").textContent = `Done: ${num(r.kept)} of ${num(r.total)} GPS points, in ${r.path}. Look it over before you open a pull request. Once it's on GitHub it's public, and deleting it later doesn't take back copies people made.`;
+  } catch (e) { $("made").textContent = e.message; }
+  $("make").disabled = false;
+};
+
+// ---- save ----
+function tell(t) { $("tell").textContent = t; dirty(); }
+function dirty() {
+  const changed = JSON.stringify(zones) !== saved;
+  $("saver").hidden = !changed; $("save").hidden = !changed && !$("tell").textContent;
+  $("saveB").textContent = exposed ? `Save, and put ${num(exposed)} more squares on the map` : "Save zones";
+  return changed;
+}
+$("saveB").onclick = async () => {
+  try { await api("save", {zones}); saved = JSON.stringify(zones); tell(`Saved to ${state.file}`); refresh(); }
+  catch (e) { tell(e.message); }
+};
+$("undo").onclick = () => { zones = JSON.parse(saved); pin.clearLayers(); pick(-1); tell(""); refresh(); };
+addEventListener("beforeunload", e => { if (dirty()) e.preventDefault(); });
+
+(async () => {
+  try { state = await api("state"); } catch (e) { tell(e.message); return; }
+  zones = state.zones; saved = JSON.stringify(zones); want = new Set(state.defaults.sensors);
+  if (state.public || !state.trips.length) $("view").append(new Option(state.public ? "every drive, on the public map" : "no recordings yet", ""));
+  for (const t of state.trips) $("view").append(new Option("a copy of trip " + t, t));
+  $("ends").value = state.defaults.ends_m; $("date").checked = state.defaults.hide_date; saysEnds();
+  $("share").hidden = !$("view").value;
+  list(); drawShapes(); await refresh(); fit();
+})();
+</script></body></html>

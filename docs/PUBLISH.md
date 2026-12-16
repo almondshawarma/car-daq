@@ -45,13 +45,36 @@ Your choices are baked in: **aggregate + fuzzed only** (no personal precise trac
 aggregate heatmap only** (counts, never IDs). With just home-area drives so far, k-anonymity correctly
 publishes *nothing* — the map fills in as real, repeated, non-home routes accumulate.
 
+## Drawing the private zones (`publish/zones.py`)
+
+You don't have to type coordinates. This opens a map at `127.0.0.1`, for the computer it runs on only:
+
+```bash
+python publish/zones.py
+```
+
+It edits the zones in `publish/config.json` (or `~/.car-daq/zones.json` if there isn't one), keeps the previous version as
+`.bak`, and leaves every other setting alone. Where the drives are stored, it also shows every square as public, hidden or held
+back, using the same functions as the scrub gate. To run it against the drives on the Obelisk from a laptop:
+
+```bash
+ssh -L 8765:127.0.0.1:8765 <server> "python3 ~/publish-work/car-daq/publish/zones.py --no-browser \
+  --config ~/publish-work/publish-config.json --trips /mnt/data/helios/car/trips"
+```
+
+then open the link it prints. What you save takes effect at the next nightly refresh. A new zone takes squares off the site
+then, but older versions stay in the daq-site repo's git history.
+
+**Zones never delete anything.** They only decide what leaves: the originals in `car/trips` and `car/drives` keep every fix.
+The need, the acceptance check and the known limits are in [`design/privacy-zones.md`](design/privacy-zones.md).
+
 ## Contribution model (phased)
 
-- **Tier 0 — now (GitHub PR):** capture via phyphox → `car_import.py` → drop under `contrib/<handle>/` →
-  `validate/validate_trip.py` → PR. Human review + merge. Zero server surface. See
+- **Tier 0 — now (GitHub PR):** capture via phyphox → `car_import.py` → `publish/zones.py` makes a cut copy under
+  `contrib/<handle>/` → `validate/validate_trip.py` → PR. Human review + merge. Zero server surface. See
   [`../CONTRIBUTING.md`](../CONTRIBUTING.md).
 - **Validator (`validate/validate_trip.py`) — built now:** treats uploads as *data, never code*; checks
-  schema, epoch-UTC ordering, valid non-null coordinates, physically possible speeds, sane duration/rate.
+  that the trip is a cut copy and not an original, schema, epoch-UTC ordering, valid non-null coordinates, physically possible speeds, sane duration/rate.
   Reused as-is by Tier 1.
 - **Tier 1 — later (moderated web form):** upload → Cloudflare Turnstile + rate limit → quarantine queue →
   same validator → human approve. Less friction, no GitHub needed. Not built until there's demand (no

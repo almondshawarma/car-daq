@@ -147,24 +147,43 @@ def drive_epoch(drive_id):
         return 0
 
 
+def fences_of(cfg):
+    """The private zones that are really set: a "geofences" list, or one "home". Each is a CIRCLE
+    ({lat,lon,radius_m}), a RECTANGLE ({min_lat,min_lon,max_lat,max_lon}) or a POLYGON. An area over a
+    whole apartment block hides your unit inside it without a circular hole whose centre points at you."""
+    fences = cfg.get("geofences") or ([cfg["home"]] if "home" in cfg else [])
+    return [f for f in fences if zone_is_set(f)]
+
+
+def hidden(c, fences, g, R=500):
+    """Does the square centered on c touch ANY private zone? The one question every tool here asks."""
+    return any(touches_zone(c, f, g, R) for f in fences)
+
+
+def due(did, cfg, now):
+    """May this drive be published yet? (allowlist + delay)"""
+    allow = cfg.get("allowlist", "all")
+    return (allow == "all" or did in allow) and now - drive_epoch(did) >= cfg.get("delay_days", 3) * 86400
+
+
+def real_fixes(dd):
+    """The drive's GPS fixes that have a position."""
+    return [t for t in load_jsonl(os.path.join(dd, "track.jsonl"))
+            if t.get("mode", 0) >= 2 and t.get("lat") is not None]
+
+
 def main():
     cfg_path = sys.argv[1] if len(sys.argv) > 1 else "config.json"
     if not os.path.exists(cfg_path):
         sys.exit(f"no {cfg_path} — copy config.example.json and fill in home + out_dir")
     cfg = json.load(open(cfg_path))
     R = cfg.get("geofence_radius_m", 500)
-    # one "home", or a list of private zones. Each zone is a CIRCLE ({lat,lon,radius_m}) or a
-    # RECTANGLE ({min_lat,min_lon,max_lat,max_lon}). A rectangle over a whole apartment block hides
-    # your unit inside it without a tell-tale circular hole whose centre points back at you.
-    fences = cfg.get("geofences") or ([cfg["home"]] if "home" in cfg else [])
-    fences = [f for f in fences if zone_is_set(f)]
+    fences = fences_of(cfg)
     if not fences:
         sys.exit("no private zones set (all 0,0) — add your real home/geofences to the config first; "
                  "the privacy geofence needs them")
     g = cfg.get("grid_deg", 0.003)
     kmin = cfg.get("k_min", 3)
-    delay = cfg.get("delay_days", 3) * 86400
-    allow = cfg.get("allowlist", "all")
     drives_dir = cfg["drives_dir"]
     out_dir = cfg["out_dir"]
     now = time.time()
@@ -181,12 +200,9 @@ def main():
         dd = os.path.join(drives_dir, did)
         if not os.path.isdir(dd):
             continue
-        if allow != "all" and did not in allow:
+        if not due(did, cfg, now):                  # too recent, or not on the allowlist
             continue
-        if now - drive_epoch(did) < delay:          # too recent
-            continue
-        fixes = [t for t in load_jsonl(os.path.join(dd, "track.jsonl"))
-                 if t.get("mode", 0) >= 2 and t.get("lat") is not None]
+        fixes = real_fixes(dd)
         if len(fixes) < 2:
             continue
         n_drives += 1
@@ -253,7 +269,7 @@ def main():
                 info["p"].append(sum(vals) / len(vals)); info["d"].add(did)
 
     def keep(c):                                 # keep a cell only if it's clear of EVERY private zone
-        return not any(touches_zone(c, f, g, R) for f in fences)
+        return not hidden(c, fences, g, R)
 
     # Every list of cells below is sorted by position. Left alone they come out in the order the car
     # first drove them, which is the route.

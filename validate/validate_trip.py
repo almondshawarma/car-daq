@@ -4,7 +4,8 @@
 Untrusted data is DATA, never code: this only parses CSV/JSON and checks it's a plausible drive.
 Used two ways: by hand on a submitted PR (Tier 0), and by the moderation queue later (Tier 1).
 
-Checks: required files + columns; timestamps are epoch-UTC, ordered, within a sane date window;
+Checks: it's a copy made for sharing (publish/zones.py), with no files beyond the known sensors;
+required files + columns; timestamps are epoch-UTC, ordered, within a sane date window;
 coordinates valid and not null-island; speeds physically plausible; distance/duration consistent;
 sample rate reasonable; row counts sane. Prints PASS/FAIL with reasons; exit 0 = pass.
 
@@ -16,6 +17,7 @@ MAX_SPEED_KPH = 300
 MIN_ROWS, MAX_ROWS = 20, 5_000_000
 EPOCH_MIN = time.mktime((2020, 1, 1, 0, 0, 0, 0, 0, 0))
 EPOCH_MAX = time.time() + 86400
+SENSORS = ("gps", "imu", "mag", "obd", "can", "env")     # the only <name>.csv files a shared trip may hold
 
 
 def read_csv(p):
@@ -32,18 +34,29 @@ def haversine(a, b):
 
 def validate(trip):
     errs, warns = [], []
+    extra = sorted(set(os.listdir(trip)) - {f"{s}.csv" for s in SENSORS} - {"session.json"}) if os.path.isdir(trip) else []
+    if extra:
+        errs.append(f"files that don't belong in a shared trip: {', '.join(extra)}")
+    try:
+        with open(os.path.join(trip, "session.json")) as f:
+            scrubbed = json.load(f)["privacy"]["scrubbed"] is True
+    except (OSError, ValueError, KeyError, TypeError):
+        scrubbed = False
+    if not scrubbed:
+        errs.append("this is an original recording, not a copy made for sharing. Don't submit it: "
+                    "run python publish/zones.py and share the copy it makes")
     gpath = os.path.join(trip, "gps.csv")
     if not os.path.isfile(gpath):
-        return ["missing gps.csv"], []
+        return errs + ["missing gps.csv"], []
     try:
         rows = read_csv(gpath)
     except Exception as e:
-        return [f"gps.csv unreadable: {e}"], []
+        return errs + [f"gps.csv unreadable: {e}"], []
 
     for col in ("ts", "lat", "lon"):
         if not rows or col not in rows[0]:
             errs.append(f"gps.csv missing column '{col}'")
-    if errs:
+    if any("missing column" in e for e in errs):
         return errs, warns
     if not (MIN_ROWS <= len(rows) <= MAX_ROWS):
         errs.append(f"gps.csv row count {len(rows)} out of range [{MIN_ROWS},{MAX_ROWS}]")
@@ -80,16 +93,6 @@ def validate(trip):
             errs.append("zero/negative duration")
         elif len(ts) / dur > 200:
             warns.append(f"very high sample rate ({len(ts)/dur:.0f} Hz)")
-
-    # session.json is nice-to-have, not required
-    sp = os.path.join(trip, "session.json")
-    if os.path.isfile(sp):
-        try:
-            json.load(open(sp))
-        except ValueError:
-            warns.append("session.json present but not valid JSON")
-    else:
-        warns.append("no session.json (will be recomputed)")
 
     return errs, warns
 

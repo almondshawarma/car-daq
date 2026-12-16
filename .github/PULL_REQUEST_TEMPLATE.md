@@ -9,5 +9,5 @@
 ### Checklist
 - [ ] `python validate/validate_trip.py contrib/<handle>/<trip-id>` prints **PASS**
 - [ ] Coordinates are real (this is a genuine drive, not synthetic/spoofed)
-- [ ] I've removed any part of the drive I don't want shared
+- [ ] This is the copy made by `python publish/zones.py`, and I've looked at it on the map. I know this PR is public
 - [ ] I have the right to share this data and release it under the project's [data license](../DATA-LICENSE.md)

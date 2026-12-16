@@ -44,7 +44,8 @@ The zero-cost on-ramp — anyone with a phone can produce data:
    ```bash
    python -m analysis.ingest.car_import "My Drive.zip" --app phyphox --out analysis/data/raw
    ```
-   → `analysis/data/raw/<ISO>/` with `imu.csv`, `gps.csv`, `session.json`.
+   → `analysis/data/raw/<ISO>/` with `imu.csv`, `gps.csv`, `session.json`. That's your private original.
+5. Make a copy that's safe to share with `python publish/zones.py` (see [`CONTRIBUTING.md`](../CONTRIBUTING.md)).
 
 **Calibration caveat:** GPS-derived metrics (distance, speed, track) are correct immediately,
 but g-forces and harsh-event counts are **not** until the phone→vehicle axis rotation is

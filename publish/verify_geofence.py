@@ -11,7 +11,7 @@ Run AFTER publish.py has written tracks.geojson.  Usage: verify_geofence.py <con
 Extra "lat,lon" args are spot-checks (e.g. your house) asserted to be inside some zone.
 """
 import json, os, sys
-from publish import COUNT_CAP, haversine, touches_zone, zone_is_set, cell
+from publish import COUNT_CAP, cell, fences_of, haversine, hidden, touches_zone
 
 # every located output publish.py writes
 OUTPUTS = ("tracks.geojson", "rf_density.geojson", "roughness.geojson", "tpms_density.json")
@@ -20,7 +20,7 @@ OUTPUTS = ("tracks.geojson", "rf_density.geojson", "roughness.geojson", "tpms_de
 def main():
     cfg = json.load(open(sys.argv[1]))
     R, g = cfg.get("geofence_radius_m", 500), cfg.get("grid_deg", 0.003)   # same defaults as publish.py
-    fences = [f for f in (cfg.get("geofences") or ([cfg["home"]] if "home" in cfg else [])) if zone_is_set(f)]
+    fences = fences_of(cfg)
     print(f"configured zones: {len(fences)}")
 
     raw = {}
@@ -49,7 +49,7 @@ def main():
             continue
         doc = json.load(open(path))
         cells = doc.get("features", doc.get("cells", []))
-        leaks = sum(any(touches_zone(cc(ft), f, g, R) for f in fences) for ft in cells)
+        leaks = sum(hidden(cc(ft), fences, g, R) for ft in cells)
         over = sum((ft.get("properties") or {}).get("count", 0) > COUNT_CAP for ft in cells)
         print(f"{name}: {len(cells)} cells; touching a zone (MUST be 0): {leaks}; count above {COUNT_CAP} (MUST be 0): {over}")
         problems += [f"{name}: {leaks} cells touch a private zone"] * bool(leaks)
@@ -62,7 +62,7 @@ def main():
 
     for arg in sys.argv[2:]:
         lat, lon = (float(x) for x in arg.split(","))
-        print(f"  spot-check {lat},{lon}: inside a zone = {any(touches_zone((lat, lon), f, 0, R) for f in fences)}  (want True for home)")
+        print(f"  spot-check {lat},{lon}: inside a zone = {hidden((lat, lon), fences, 0, R)}  (want True for home)")
 
     if problems:
         print("RESULT: FAIL —", "; ".join(problems))

@@ -217,6 +217,9 @@ def main():
     ap.add_argument("--no-calibrate", action="store_true",
                     help="skip the phone->vehicle mount-rotation solve (g's stay phone-frame)")
     a = ap.parse_args()
+    if "contrib" in os.path.normpath(os.path.abspath(a.out)).split(os.sep):
+        ap.error("contrib/ is public. Import to analysis/data/raw (the default), then make a copy that's "
+                 "safe to share with: python publish/zones.py")
     if a.app == "phyphox":
         path = import_phyphox(a.src, a.out, calibrate=not a.no_calibrate)
     else:
