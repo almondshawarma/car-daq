@@ -18,6 +18,7 @@ import pytest
 REPO = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(REPO / "publish"), str(REPO / "validate")]
 import publish  # noqa: E402
+import publisher  # noqa: E402
 import share  # noqa: E402
 import zones  # noqa: E402
 from validate_trip import validate  # noqa: E402
@@ -170,6 +171,55 @@ def random_zone(rng):
     return {"polygon": [[la + rng.uniform(-.03, .03), lo + rng.uniform(-.03, .03)] for _ in range(rng.randint(3, 7))]}
 
 
+def give(folder, lat, scrubbed=True):
+    """A contributed copy: 20 squares west to east along one latitude."""
+    folder.mkdir(parents=True)
+    table(folder / "gps.csv", ["ts", "lat", "lon", "speed_kph"], [(T0 + 12 * k, lat, 20 + k * G, 90) for k in range(21)])
+    (folder / "session.json").write_text(json.dumps({"privacy": {"scrubbed": scrubbed}}))
+
+
+@pytest.fixture
+def mapped(tmp_path, monkeypatch):
+    """Publish `own` private drives and one contributed drive per name, all along the same road. Returns the squares."""
+    def go(own, given, handle="me", scrubbed=True):
+        root = tmp_path / f"run{len(list(tmp_path.iterdir()))}"
+        (root / "drives").mkdir(parents=True)
+        for i in range(own):
+            d = root / "drives" / f"20260101T0000{i:02d}Z"
+            d.mkdir()
+            (d / "track.jsonl").write_text("\n".join(json.dumps({"mode": 3, "lat": 10.02, "lon": 20 + k * G}) for k in range(21)))
+            (d / "accel.jsonl").write_text("\n".join(json.dumps({"a": k % 3, "lat": 10.02, "lon": 20 + k // 4 * G}) for k in range(80)))
+        for i, who in enumerate(given):
+            give(root / "contrib" / who / str(i), 10.02, scrubbed)
+        (root / "config.json").write_text(json.dumps({"geofences": [AWAY], "handle": handle, "contrib_dir": str(root / "contrib"),
+                                                      "drives_dir": str(root / "drives"), "out_dir": str(root / "out")}))
+        monkeypatch.setattr(sys, "argv", ["publish.py", str(root / "config.json")])
+        publish.main()
+        read = lambda name: json.loads((root / "out" / name).read_text())
+        return [f["properties"]["count"] for f in read("tracks.geojson")["features"]], read("roughness.geojson")["features"], read("stats.json")["totals"]
+    return go
+
+
+def test_contributed_drives_reach_the_map(mapped):
+    counts, _, totals = mapped(0, ["ann", "bo", "cy"])
+    assert len(counts) >= 20 and set(counts) == {3} and totals["contributed_drives"] == 3 and totals["drives"] == 0
+
+
+def test_contributed_drives_never_reveal_a_place_you_went_once_or_twice(mapped):
+    """Contributed tracks are public, so a reader can subtract them from any count we publish."""
+    assert mapped(1, ["ann", "bo"])[0] == [] == mapped(2, ["ann", "bo"])[0]
+    alone, with_mine = mapped(0, ["ann", "bo", "cy"]), mapped(2, ["ann", "bo", "cy"])
+    assert with_mine[0] == alone[0]                     # two drives of yours change nothing
+    assert with_mine[1] == []                           # and the roughness layer, which is only yours, stays empty
+    assert set(mapped(3, ["ann", "bo"])[0]) == {3}
+    assert set(mapped(3, ["ann", "bo", "cy"])[0]) == {6} and mapped(3, [])[1]
+
+
+def test_your_own_copies_are_not_counted_twice_and_originals_are_skipped(mapped):
+    assert mapped(0, ["me"] * 3)[0] == []
+    assert mapped(0, ["ann", "bo", "cy"], scrubbed=False)[0] == []
+
+
 def test_the_preview_shows_exactly_what_gets_published(tmp_path, monkeypatch):
     rng = random.Random(1)
     drives = tmp_path / "drives"
@@ -182,7 +232,9 @@ def test_the_preview_shows_exactly_what_gets_published(tmp_path, monkeypatch):
             track.append({"mode": 3, "lat": la, "lon": lo})
         (drives / when / "track.jsonl").write_text("\n".join(map(json.dumps, track)))
     config, seen = tmp_path / "config.json", set()
-    base = {"grid_deg": G, "k_min": 3, "delay_days": 3, "drives_dir": str(drives), "out_dir": str(tmp_path / "out")}
+    for i in range(8):                                  # and contributed ones, over some of the same squares
+        give(tmp_path / "contrib" / f"person-{i}" / "a", 10.02 + .003 * rng.randint(0, 4))
+    base = {"contrib_dir": str(tmp_path / "contrib"), "grid_deg": G, "k_min": 3, "delay_days": 3, "drives_dir": str(drives), "out_dir": str(tmp_path / "out")}
     config.write_text(json.dumps(base))
     ws = zones.Workspace(str(config), str(tmp_path), str(tmp_path))
     monkeypatch.setattr(sys, "argv", ["publish.py", str(config)])
@@ -235,6 +287,110 @@ def test_saving_changes_only_the_zones_and_keeps_a_backup(tmp_path):
 def test_a_zone_it_cannot_read_is_an_error_not_a_gap(bad):
     with pytest.raises((ValueError, KeyError)):
         zones.clean_zones([ZONE, bad])
+
+
+# --- another computer publishes the map -------------------------------------------------------------------
+
+AWAY = {"lat": 11.0, "lon": 21.0, "radius_m": 3500.0, "_label": "away"}
+NEW = {"lat": 12.0, "lon": 22.0, "radius_m": 550.0, "_label": "new"}
+
+
+@pytest.fixture
+def pair(tmp_path, monkeypatch):
+    """This computer knows about NEW. The publishing one knows about ZONE and AWAY, and holds three drives past AWAY.
+    ssh is replaced by running the same program here, so what would run on the server really runs."""
+    there = tmp_path / "server" / "config.json"
+    there.parent.mkdir()
+    for i in range(3):
+        d = tmp_path / "server" / "drives" / f"20260101T00000{i}Z"
+        d.mkdir(parents=True)
+        (d / "track.jsonl").write_text("\n".join(json.dumps({"mode": 3, "lat": 11.0, "lon": 21 + k * G}) for k in range(20)))
+    there.write_text(json.dumps({"k_min": 3, "grid_deg": G, "drives_dir": str(tmp_path / "server" / "drives"), "geofences": [ZONE, AWAY]}))
+    here = tmp_path / "laptop" / "zones.json"
+    here.parent.mkdir()
+    here.write_text(json.dumps({"geofences": [NEW]}))
+    monkeypatch.setattr(publisher, "run", lambda link, program: subprocess.run([sys.executable, "-"], input=program, capture_output=True, text=True))
+    ws = zones.Workspace(str(here), "", str(tmp_path / "contrib"), {"name": "server", "host": "x", "config": str(there), "code": str(REPO)})
+    return ws, there, lambda: json.loads(there.read_text())
+
+
+def names(zs):
+    return {z["_label"] for z in zs}
+
+
+def test_opening_shows_every_zone_from_both_and_changes_neither(pair):
+    ws, there, _ = pair
+    before = there.read_bytes(), Path(ws.path).read_bytes()
+    differs = ws.meet(ws.saved())
+    assert names(differs["add"]) == {"home", "away"} and differs["lacks"] == 1
+    assert before == (there.read_bytes(), Path(ws.path).read_bytes())
+
+
+def test_saving_puts_the_same_zones_on_both_and_keeps_the_other_settings(pair):
+    ws, there, config = pair
+    before = config()
+    every = ws.saved() + ws.meet(ws.saved())["add"]
+    ws.save(every)
+    assert ws.send(every) == {"name": "server", "add": [], "lacks": 0, "sent": True}
+    assert config()["geofences"] == every == ws.saved()
+    assert config() | {"geofences": 0} == before | {"geofences": 0}
+    assert json.loads(Path(str(there) + ".bak").read_text()) == before
+
+
+def test_it_never_drops_a_zone_the_page_has_not_shown(pair):
+    ws, there, config = pair
+    before = there.read_bytes()
+    answer = ws.send([NEW])                             # the server couldn't be reached until now
+    assert not answer["sent"] and names(answer["add"]) == {"home", "away"} and there.read_bytes() == before
+    other = NEW | {"lat": 13.0, "_label": "added over there"}
+    there.write_text(json.dumps(config() | {"geofences": [ZONE, AWAY, other]}))
+    answer = ws.send([NEW, ZONE, AWAY])                 # it changed after we looked
+    assert not answer["sent"] and names(answer["add"]) == {"added over there"} and len(config()["geofences"]) == 3
+    assert ws.send([NEW, ZONE, AWAY, other])["sent"] and len(config()["geofences"]) == 4
+
+
+def test_a_change_to_another_setting_does_not_block_a_save(pair):
+    ws, there, config = pair
+    ws.meet(ws.saved())
+    there.write_text(json.dumps(config() | {"k_min": 5}))
+    assert ws.send([NEW, ZONE, AWAY])["sent"] and config()["k_min"] == 5
+
+
+def test_removing_a_zone_shows_what_it_puts_on_the_public_map(pair):
+    ws, _, config = pair
+    assert ws.public() is None
+    every = ws.saved() + ws.meet(ws.saved())["add"]
+    assert ws.preview_public(every)["exposed"] == 0 and ws.preview_public(every)["private"] > 0
+    assert ws.preview_public([NEW, ZONE])["exposed"] > 0
+    assert ws.send([NEW, ZONE])["sent"] and names(config()["geofences"]) == {"new", "home"}
+
+
+def test_an_empty_list_is_never_sent(pair):
+    ws, there, _ = pair
+    ws.meet(ws.saved())
+    before = there.read_bytes()
+    with pytest.raises(ValueError):
+        ws.send([])
+    assert there.read_bytes() == before
+
+
+def test_a_server_that_does_not_answer_is_said_out_loud(pair, monkeypatch):
+    ws, *_ = pair
+    monkeypatch.setattr(publisher, "run", lambda link, program: subprocess.run([sys.executable, "-c", "import sys; sys.exit('no route')"], capture_output=True, text=True))
+    with pytest.raises(publisher.Unreachable, match="no route"):
+        ws.meet(ws.saved())
+
+
+def test_a_copy_made_before_a_zone_existed_is_flagged(trip, tmp_path):
+    share.share(trip, tmp_path / "contrib" / "me", [AWAY], OPEN)
+    share.share(trip, tmp_path / "contrib" / "a-neighbor", [AWAY], OPEN)       # not yours, so not yours to delete
+    mine = tmp_path / "zones.json"
+    mine.write_text(json.dumps({"handle": "me"}))
+    ws = zones.Workspace(str(mine), "", str(tmp_path / "contrib"))
+    assert ws.unsafe_copies([AWAY]) == []
+    safe = share.share(trip, tmp_path / "contrib" / "me", [AWAY, ZONE], OPEN)["path"]
+    flagged = ws.unsafe_copies([AWAY, ZONE])
+    assert len(flagged) == 1 and flagged[0].startswith("me/") and Path(safe).name not in flagged[0]
 
 
 # --- who can reach it ------------------------------------------------------------------------------------

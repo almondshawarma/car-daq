@@ -27,11 +27,13 @@ python publish/zones.py
 This opens a map in your browser, running on your own computer.
 
 1. Find your home by address, or move the map there yourself, and put a zone around it. You can drag it, change its
-   radius, or click around a whole block instead. Do the same for work, school, family, or anywhere else you'd rather
-   not show. Save them, and they'll be there for your next drive.
-2. Pick your trip under "Show". Orange is what people will see, and dotted blue is what gets left out.
+   radius, or fence off a whole block instead. Do the same for work, school, family, or anywhere else you'd rather
+   not show. Press **Save zones**, and they'll be there for your next drive. They're kept in your home folder, outside this repo.
+2. Under "What people would see", pick your trip. Solid orange dots are what people will see, and hollow blue ones get left out.
 3. Choose what else to leave out, type your GitHub username, and press **Make the copy**. It lands in
    `contrib/<your-handle>/`.
+
+If you add a zone later, the page tells you when a copy you already made shows that place, so you can make it again.
 
 | What | What happens to it |
 |---|---|
@@ -56,9 +58,9 @@ one on your house.
    ```
 3. Open a PR. Fill in the checklist in the template.
 
-We review and merge. Merged drives feed the aggregate that appears on
-[daq.amansharmanuclear.com](https://daq.amansharmanuclear.com), where only **aggregate, de-identified
-density** is shown (see [`docs/PUBLISH.md`](docs/PUBLISH.md)). The copy you submit is still a precise track, and anyone can
+We review and merge. The next nightly update then counts your drive toward the road map on
+[daq.amansharmanuclear.com](https://daq.amansharmanuclear.com). A square, about 300 m across, only lights up once at least three
+contributed drives have crossed it, so one drive in a new town won't show yet (see [`docs/PUBLISH.md`](docs/PUBLISH.md)). The copy you submit is still a precise track, and anyone can
 read it in this repo.
 
 ## What we check (and why)

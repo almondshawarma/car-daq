@@ -15,15 +15,21 @@ Privacy rules (all configurable):
   - order    : list cells by position, never in the order they were driven
   - delay    : include a drive only if it's older than delay_days
   - allowlist: "all", or an explicit list of drive_ids
+  - apart    : drives other people contributed need k_min of their own. Their tracks are public, so anyone can
+               subtract them; counted together, what's left over would show a square you drove only once
+
+Contributed drives come from contrib/<handle>/ in this repo and only add to the road map. Copies under your own
+"handle" (in the config) are skipped, because the originals are already counted.
 
 Outputs (to out_dir): tracks.geojson (cell centers + distinct-drive count, capped),
   tpms_density.json (cell centers + distinct-vehicle count, NEVER ids), stats.json (totals).
 
 Usage:  publish.py [config.json]     (defaults to ./config.json; copy config.example.json)
 """
-import json, math, os, statistics, sys, time
+import csv, glob, json, math, os, statistics, sys, time
 from datetime import datetime, timezone
 
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 COUNT_CAP = 8   # the site's top color tier (and its slider) stop here, so nothing visible is lost
 
 
@@ -172,6 +178,33 @@ def real_fixes(dd):
             if t.get("mode", 0) >= 2 and t.get("lat") is not None]
 
 
+def contributed(cfg, g):
+    """({square: {drives}}, number of drives) from the copies people contributed and we merged."""
+    sys.path.insert(0, os.path.join(REPO, "validate"))
+    from validate_trip import validate
+    squares, n = {}, 0
+    for path in sorted(glob.glob(os.path.join(cfg.get("contrib_dir") or os.path.join(REPO, "contrib"), "*", "*", "gps.csv"))):
+        trip = os.path.dirname(path)
+        who = os.path.basename(os.path.dirname(trip))
+        if who.lower() == str(cfg.get("handle", "")).lower():
+            continue
+        errs, _ = validate(trip)
+        if errs:                                    # reviewed by a person, and still never trusted
+            print(f"skipped contributed drive {who}/{os.path.basename(trip)}: {'; '.join(errs)}", file=sys.stderr)
+            continue
+        n += 1
+        with open(path, newline="") as f:
+            for r in csv.DictReader(f):
+                squares.setdefault(cell(float(r["lat"]), float(r["lon"]), g), set()).add(trip)
+    return squares, n
+
+
+def counted(own, given, kmin):
+    """The drives a square may show: yours if there are enough of yours, plus contributed ones if there are enough
+    of those. Never a mix that only reaches kmin together."""
+    return set().union(*(drives for drives in (own, given) if len(drives) >= kmin))
+
+
 def main():
     cfg_path = sys.argv[1] if len(sys.argv) > 1 else "config.json"
     if not os.path.exists(cfg_path):
@@ -274,12 +307,14 @@ def main():
     # Every list of cells below is sorted by position. Left alone they come out in the order the car
     # first drove them, which is the route.
     pub_cells = {c for c, v in road.items() if len(v) >= kmin and keep(c)}   # k-anon'd + geofenced
-    road_feats = [{"type": "Feature", "properties": {"count": min(len(road[c]), COUNT_CAP)},
+    given, n_given = contributed(cfg, g)
+    shown = {c: counted(road.get(c, set()), given.get(c, set()), kmin) for c in road.keys() | given.keys() if keep(c)}
+    road_feats = [{"type": "Feature", "properties": {"count": min(len(v), COUNT_CAP)},
                    "geometry": {"type": "Point", "coordinates": [c[1], c[0]]}}
-                  for c in sorted(pub_cells)]
+                  for c, v in sorted(shown.items()) if v]
     tpms_feats = [{"cell": [round(c[1], 6), round(c[0], 6)], "unique": len(v)}
                   for c, v in sorted(tpms.items()) if len(v) >= kmin and keep(c)]
-    # roughness rides on the SAME already-published cells (inherits their k-anonymity + geofence),
+    # roughness rides on the SAME cells your own drives already published (inherits their k-anonymity + geofence),
     # so coloring them by vibration reveals no new location. Needs >=2 accel samples for a std. The
     # number of samples is never published: at a fixed rate it is time spent in the square.
     rough_feats = [{"type": "Feature",
@@ -377,7 +412,7 @@ def main():
     with open(os.path.join(out_dir, "tpms_census.json"), "w") as f:
         json.dump(census, f, indent=2)
     stats = {"generated": generated,
-             "totals": {"drives": n_drives, "distance_km": round(total_km, 1),
+             "totals": {"drives": n_drives, "contributed_drives": n_given, "distance_km": round(total_km, 1),
                         "cells": len(road_feats), "roughness_cells": len(rough_feats),
                         "tpms": len(tpms_feats),
                         "tpms_sensors": census["unique_sensors"],
@@ -386,7 +421,7 @@ def main():
     with open(os.path.join(out_dir, "stats.json"), "w") as f:
         json.dump(stats, f, indent=2)
     print(json.dumps(stats["totals"], indent=2))
-    print(f"-> {out_dir}  ({n_drives} drives in; {len(road_feats)} road + {len(tpms_feats)} tpms cells; "
+    print(f"-> {out_dir}  ({n_drives} drives + {n_given} contributed in; {len(road_feats)} road + {len(tpms_feats)} tpms cells; "
           f"{census['unique_sensors']} unique TPMS sensors)")
 
 

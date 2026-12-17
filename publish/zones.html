@@ -120,6 +120,8 @@ input::-moz-range-thumb { width: 22px; height: 22px; border: 0; border-radius: 5
   <section>
     <h2>Your zones</h2>
     <ul id="zones"></ul>
+    <p id="there" class="note" role="status"></p>
+    <p id="unsafe" class="say" hidden></p>
     <p id="none" class="note">There aren't any yet. Find a place above, or add one to the middle of the map.</p>
     <div class="row" id="adders"><button class="do" id="addCircle" type="button">Add a circle</button><button class="do" id="addArea" type="button">Fence off an area</button></div>
     <div id="drawing" hidden>
@@ -164,6 +166,7 @@ const num = n => n.toLocaleString("en-US"), css = v => getComputedStyle(document
 const make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const SENSOR = {imu: "Motion (acceleration and turning)", mag: "Compass", obd: "Engine data", can: "Car network data", env: "Temperature, humidity and pressure"};
 let zones = [], saved = "[]", picked = -1, fence = null, state, last = {}, exposed = 0, want = new Set();
+let link = null, owed = false, choseView = false;    // the computer that publishes the map, and whether it still needs these zones
 
 async function api(path, body = {}) {
   let r;
@@ -351,7 +354,7 @@ function words(d) {
       }));
   } else $("effect").replaceChildren(note(`There aren't any recordings in ${state.trips_dir} yet. You can still set up your zones.`));
 }
-$("view").onchange = async () => { $("share").hidden = !$("view").value; $("made").textContent = ""; await refresh(); fit(); };
+$("view").onchange = async () => { choseView = true; $("share").hidden = !$("view").value; $("made").textContent = ""; await refresh(); fit(); };
 function fit() {
   const b = L.latLngBounds((last.cells || last.track || []).map(p => [p[0], p[1]]));
   if (!b.isValid()) zones.forEach(z => b.extend(boundsOf(z)));
@@ -366,6 +369,7 @@ $("make").onclick = async () => {
   try {
     const r = await api("share", {trip: $("view").value, zones, options: options(), handle: $("handle").value.trim()});
     $("made").textContent = `Done: ${num(r.kept)} of ${num(r.total)} GPS points, in ${r.path}. Look it over before you open a pull request. Once it's on GitHub it's public, and deleting it later doesn't take back copies people made.`;
+    checkCopies();
   } catch (e) { $("made").textContent = e.message; }
   $("make").disabled = false;
 };
@@ -373,14 +377,45 @@ $("make").onclick = async () => {
 // ---- save ----
 function tell(t) { $("tell").textContent = t; dirty(); }
 function dirty() {
-  const changed = JSON.stringify(zones) !== saved;
-  $("saver").hidden = !changed; $("save").hidden = !changed && !$("tell").textContent;
-  $("saveB").textContent = exposed ? `Save, and put ${num(exposed)} more squares on the map` : "Save zones";
+  const changed = JSON.stringify(zones) !== saved, off = link && link.error;
+  $("saver").hidden = !changed && !owed; $("undo").hidden = !changed; $("save").hidden = !changed && !owed && !$("tell").textContent;
+  $("saveB").textContent = exposed ? `Save, and put ${num(exposed)} more squares on the map` : owed && !changed ? "Save in both places" : "Save zones";
+  $("there").textContent = !link ? "" : link.waiting ? `Checking the zones on ${link.name}…`
+    : link.refused ? link.error : off ? `Can't reach ${link.name} (${link.error}). Zones that are only there won't show here, and a copy you make now might not hide them.`
+    : changed || owed ? `Saving puts this list on this computer and on ${link.name}.` : `These zones are the same on ${link.name}.`;
   return changed;
 }
+const count = n => `${n} zone${n === 1 ? "" : "s"}`;
+// Zones the other computer has and this page doesn't are added, never dropped. "Discard changes" keeps them too.
+function meet(p) {
+  link = p; owed = !p.error && (p.add.length > 0 || p.lacks > 0);
+  if (p.error || !p.add.length) return dirty();
+  zones.push(...p.add); saved = JSON.stringify([...JSON.parse(saved), ...p.add]);
+  list(); drawShapes(); drawHands();
+  tell(`Added ${count(p.add.length)} from ${p.name}${p.lacks ? `, which is missing ${p.lacks} of these` : ""}. Nothing is saved yet.`);
+}
+async function checkCopies() {
+  let bad = [];
+  try { bad = (await api("copies", {zones})).unsafe; } catch {}
+  $("unsafe").hidden = !bad.length;
+  $("unsafe").textContent = bad.length ? `Don't share ${bad.map(b => "contrib/" + b).join(", ")} yet. It shows places these zones hide. Delete it and make a new copy.` : "";
+}
 $("saveB").onclick = async () => {
-  try { await api("save", {zones}); saved = JSON.stringify(zones); tell(`Saved to ${state.file}`); refresh(); }
-  catch (e) { tell(e.message); }
+  const sent = JSON.stringify(zones);
+  $("saveB").disabled = true; tell("Saving…");
+  try {
+    const p = (await api("save", {zones})).publisher;
+    saved = sent;
+    if (!p) tell(`Saved to ${state.file}`);
+    else {
+      meet(p);
+      if (p.error) { owed = true; tell(`Saved on this computer, but not on ${p.name}. Your public map doesn't use these zones yet.`); }
+      else if (p.sent) tell(`Saved on this computer and on ${p.name}. The public map uses them from its next update.`);
+      else if (!p.add.length) tell(`Saved on this computer. ${p.name} changed while you were saving, so send it again.`);
+    }
+    refresh(); checkCopies();
+  } catch (e) { tell(e.message); }
+  $("saveB").disabled = false;
 };
 $("undo").onclick = () => { zones = JSON.parse(saved); pin.clearLayers(); pick(-1); tell(""); refresh(); };
 addEventListener("beforeunload", e => { if (dirty()) e.preventDefault(); });
@@ -390,8 +425,19 @@ addEventListener("beforeunload", e => { if (dirty()) e.preventDefault(); });
   zones = state.zones; saved = JSON.stringify(zones); want = new Set(state.defaults.sensors);
   if (state.public || !state.trips.length) $("view").append(new Option(state.public ? "every drive, on the public map" : "no recordings yet", ""));
   for (const t of state.trips) $("view").append(new Option("a copy of trip " + t, t));
-  $("ends").value = state.defaults.ends_m; $("date").checked = state.defaults.hide_date; saysEnds();
+  $("ends").value = state.defaults.ends_m; $("date").checked = state.defaults.hide_date; $("handle").value = state.handle; saysEnds();
   $("share").hidden = !$("view").value;
-  list(); drawShapes(); await refresh(); fit();
+  if (state.publisher) link = {name: state.publisher, waiting: true};
+  list(); drawShapes(); await refresh(); fit(); checkCopies();
+  if (!link) return;
+  let r;
+  try { r = await api("publisher", {zones}); } catch (e) { r = {publisher: {name: link.name, error: e.message}}; }
+  meet(r.publisher);
+  if (r.public && !state.public) {
+    if (!state.trips.length) $("view").options[0].remove();      // "no recordings yet"
+    $("view").prepend(new Option("every drive, on the public map", ""));
+    if (!choseView) { $("view").value = ""; $("share").hidden = true; }
+  }
+  await refresh(); checkCopies(); if (!choseView) fit();
 })();
 </script></body></html>

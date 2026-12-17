@@ -38,6 +38,14 @@ Reads raw drives, emits **only** aggregate, de-identified artifacts. Config in `
 | **order** | list cells by position, never in the order they were driven — that order is the route |
 | **delay** | include a drive only if older than `delay_days` |
 | **allowlist** | `"all"`, or an explicit list of drive_ids |
+| **apart** | contributed drives need `k_min` of their own, and never add to your count to reach it |
+
+**Why contributed drives are counted apart.** Their tracks are public in this repo, so anyone can subtract them. If a square
+showed 3 drives and 2 were contributed, the one left over would be yours, and the map would have given away a place you went once.
+
+`publish.py` reads the merged copies straight from `contrib/` in its own checkout and skips any that fail the validator. They add to
+`tracks.geojson` and to `contributed_drives` in `stats.json`, and to nothing else. Put your GitHub name in the config as `handle`, so
+copies you contribute yourself aren't counted on top of the originals. The delay doesn't apply to them, since they're public already.
 
 Outputs (to the site's `car-daq/data/`): `tracks.geojson` (cell centers + distinct-drive counts, capped at 8),
 `tpms_density.json` (cell centers + distinct-*vehicle* counts — **never IDs**), `stats.json` (totals).
@@ -53,9 +61,24 @@ You don't have to type coordinates. This opens a map at `127.0.0.1`, for the com
 python publish/zones.py
 ```
 
-It edits the zones in `publish/config.json` (or `~/.car-daq/zones.json` if there isn't one), keeps the previous version as
+Anyone can run it: it needs Python and nothing else, and it never contacts the Obelisk unless you set that up as described below. It edits the zones in `publish/config.json` (or `~/.car-daq/zones.json` if there isn't one), keeps the previous version as
 `.bak`, and leaves every other setting alone. Where the drives are stored, it also shows every square as public, hidden or held
-back, using the same functions as the scrub gate. To run it against the drives on the Obelisk from a laptop:
+back, using the same functions as the scrub gate.
+
+**When another computer publishes the map,** describe it once in `~/.car-daq/publisher.json`. `ssh` to it has to work without
+typing a password:
+
+```json
+{"name": "the Obelisk", "host": "you@server",
+ "config": "~/publish-work/publish-config.json", "code": "~/publish-work/car-daq"}
+```
+
+From then on, opening the editor adds any zone that's only on the other computer, and Save writes the list in both places. The
+preview shows the real public map, so removing a zone says how many squares that would put on it. Opening never writes anything.
+If the other computer can't be reached, or its list changed while you were editing, the page says so and nothing over there is
+replaced.
+
+The editor can also run on the publishing computer itself, through a tunnel:
 
 ```bash
 ssh -L 8765:127.0.0.1:8765 <server> "python3 ~/publish-work/car-daq/publish/zones.py --no-browser \

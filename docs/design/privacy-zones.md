@@ -18,6 +18,9 @@ potentially identifying or compromising data from their contributions. They keep
 | 5 | **The zones don't leak.** They're not in the copy, git ignores their files, the page answers only this computer, and the browser blocks every outside server but the map and address search | `test_the_copy_says_nothing…`, `test_git_ignores…`, `test_only_this_computer…` |
 | 6 | **When unsure, it refuses.** No zones and nothing else hidden, a zone it can't read, or an original sent to the validator | `test_it_refuses…`, `test_a_zone_it_cannot_read…`, `test_the_validator…` |
 | 7 | **It's easy.** Someone who has never seen it protects their home and makes a copy in 5 minutes without help | **Open.** Needs a real person |
+| 8 | **Two computers can't quietly disagree** (added 2026-12-16, after a zone saved on the laptop didn't reach the server). Opening shows every zone from both, Save makes the lists identical, and a zone the page hasn't shown is never replaced | `test_opening_shows_every_zone…`, `test_saving_puts_the_same_zones…`, `test_it_never_drops_a_zone…`, `test_an_empty_list…`, `test_a_server_that_does_not_answer…` |
+| 9 | **An old copy gets flagged.** A copy you made that shows a place your zones now hide is named on the page. Other people's copies aren't | `test_a_copy_made_before_a_zone_existed_is_flagged` |
+| 10 | **Contributed drives reach the map without exposing yours.** Two drives of yours plus any number of contributed ones publish nothing about yours | `test_contributed_drives_reach_the_map`, `test_contributed_drives_never_reveal…`, `test_your_own_copies…` |
 
 ## Why it's a small local program and not a web page
 
@@ -36,4 +39,9 @@ already need Python to convert and validate a drive. This would be worth revisit
 - Trips from the in-car recorder share GPS only. Their motion sensor runs on the Pi's clock, which can be minutes away from GPS
   time, so a cut could land in the wrong place.
 - The validator trusts the mark the tool leaves in `session.json`. It stops accidents, not someone faking it.
+- Nobody can check a contributor's zones for them. The validator knows a copy was cut, but not whether they forgot a place.
+- Your own zones also hide contributed squares. Where strangers' public tracks cross a spot the map leaves blank, someone could
+  guess a zone is there.
+- If you change a zone while the other computer is unreachable, the next time they talk you'll see the old version and the new one.
+  Remove the one you don't want. It errs toward hiding too much.
 - A zone works from the next publish onward. It can't take back what was already public.

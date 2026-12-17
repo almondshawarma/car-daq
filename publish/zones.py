@@ -12,17 +12,21 @@ Running it on another machine (say, the server that holds the drives)? Keep it p
     ssh -L 8765:127.0.0.1:8765 you@server "python3 car-daq/publish/zones.py --no-browser --config ..."
 then open the link it prints.
 
+Does another machine publish your map? Describe it in ~/.car-daq/publisher.json (see publisher.py) and Save
+writes your zones in both places.
+
 The preview calls the same functions that decide what gets published, so the two can't disagree.
 """
-import argparse, json, math, os, re, secrets, shutil, sys, time, webbrowser
+import argparse, csv, json, math, os, re, secrets, shutil, sys, threading, time, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
+import publisher  # noqa: E402
 import share  # noqa: E402
-from publish import COUNT_CAP, cell, due, fences_of, hidden, real_fixes  # noqa: E402
+from publish import COUNT_CAP, cell, contributed, counted, due, fences_of, hidden, real_fixes  # noqa: E402
 
 LEAFLET, WEB = os.path.join(REPO, "viewer", "assets"), os.path.join(HERE, "web")
 ASSETS = {"/leaflet.js": (LEAFLET, "text/javascript"), "/leaflet.css": (LEAFLET, "text/css"), "/tokens.css": (WEB, "text/css"),
@@ -65,8 +69,9 @@ def clean_options(o):
 class Workspace:
     """One person's zones file and drives."""
 
-    def __init__(self, config, trips, contrib):
-        self.path, self.trips_dir, self.contrib = config, trips, contrib
+    def __init__(self, config, trips, contrib, link=None):
+        self.path, self.trips_dir, self.contrib, self.link = config, trips, contrib, link
+        self.there = None                   # what the publishing computer had when we last heard from it
         self.cfg = {}
         if os.path.isfile(config):
             with open(config, encoding="utf-8") as f:
@@ -92,9 +97,63 @@ class Workspace:
         os.replace(tmp, self.path)          # all or nothing: a nightly publish never reads half a file
         self.cfg = cfg
 
+    # --- the computer that publishes the map ------------------------------------------------------------
+    def hear(self, answer):
+        self.there = answer | {"zones": clean_zones(answer["zones"]),
+                               "squares": {(la, lo): (n, points) for la, lo, n, points in answer["squares"]}}
+
+    def compare(self, zones):
+        """How the publishing computer's list differs from these zones."""
+        zones = clean_zones(zones)          # so 600 and 600.0 are the same radius
+        return {"name": self.link["name"], "add": publisher.not_in(self.there["zones"], zones),
+                "lacks": len(publisher.not_in(zones, self.there["zones"]))}
+
+    def meet(self, zones):
+        self.hear(publisher.talk(self.link))
+        return self.compare(zones)
+
+    def send(self, zones):
+        """Give the publishing computer these zones. If it has changed since the page last saw it, or was never
+        reached, nothing is written: the page gets the zones it didn't know about and the person decides."""
+        if not zones:
+            raise ValueError("Not sent: an empty list would leave the public map with no private zones.")
+        differs = self.meet(zones) if self.there is None else None
+        for _ in range(2):                  # a second try is enough when it changed but its zones didn't
+            if differs and differs["add"]:
+                break
+            self.hear(publisher.talk(self.link, zones, self.there["version"]))
+            differs = self.compare(zones)
+            if self.there["written"]:
+                return differs | {"sent": True}
+        return differs | {"sent": False}
+
+    def unsafe_copies(self, zones):
+        """Copies you made that show a place these zones hide, most likely made before the zone was. Only yours:
+        contrib/ also holds other people's drives, and those may well pass your home."""
+        bad = []
+        for folder, _, files in os.walk(os.path.join(self.contrib, self.cfg["handle"])) if self.cfg.get("handle") else ():
+            if "gps.csv" in files:
+                try:
+                    with open(os.path.join(folder, "gps.csv"), newline="", encoding="utf-8") as f:
+                        shows = any(hidden(cell(float(r["lat"]), float(r["lon"]), self.g), zones, self.g) for r in csv.DictReader(f))
+                except (ValueError, KeyError, TypeError):
+                    shows = True            # can't be read, so can't be called safe
+                if shows:
+                    bad.append(os.path.relpath(folder, self.contrib).replace(os.sep, "/"))
+        return sorted(bad)
+
     # --- what the public map would show ---------------------------------------------------------------
+    def public(self):
+        """The map as the computer that publishes it sees it: {square: (drives that count, GPS points)}."""
+        if self.there:
+            return self.there
+        if self.squares is None:
+            return None
+        return {"zones": self.saved(), "grid": self.g, "R": self.R, "k_min": self.cfg.get("k_min", 3),
+                "squares": {c: (len(drives), points) for c, (drives, points) in self.squares.items()}}
+
     def _load_squares(self):
-        """{square: [drives that count today, GPS points]} for every drive publish.py would read, or
+        """{square: [drives that count today, your GPS points]} for every drive publish.py would read, or
         None if this machine doesn't hold any."""
         root = self.cfg.get("drives_dir")
         if not root or not os.path.isdir(root):
@@ -108,22 +167,27 @@ class Workspace:
                 sq[1] += 1
                 if counts:
                     sq[0].add(did)
+        given, _ = contributed(self.cfg, self.g)
+        for c in out.keys() | given.keys():
+            sq = out.setdefault(c, [set(), 0])
+            sq[0] = counted(sq[0], given.get(c, set()), self.cfg.get("k_min", 3))
         return out
 
     def preview_public(self, zones):
-        before, kmin = self.saved(), self.cfg.get("k_min", 3)
+        p = self.public()
+        before, kmin, g, R = p["zones"], p["k_min"], p["grid"], p["R"]
         cells, n = [], {"public": 0, "private": 0, "waiting": 0, "exposed": 0, "points": 0, "private_points": 0}
-        for c, (drives, points) in self.squares.items():
-            state = ("private" if hidden(c, zones, self.g, self.R) else
-                     "public" if len(drives) >= kmin else "waiting")
+        for c, (drives, points) in p["squares"].items():
+            state = ("private" if hidden(c, zones, g, R) else
+                     "public" if drives >= kmin else "waiting")
             n[state] += 1
             n["points"] += points
             n["private_points"] += points * (state == "private")
-            if state == "public" and hidden(c, before, self.g, self.R):
+            if state == "public" and hidden(c, before, g, R):
                 state = "exposed"           # the saved zones hide it and these don't
                 n["exposed"] += 1
-            cells.append([c[0], c[1], state, min(len(drives), COUNT_CAP)])
-        return {"cells": cells, "grid": self.g, "k_min": kmin, **n}
+            cells.append([c[0], c[1], state, min(drives, COUNT_CAP)])
+        return {"cells": cells, "grid": g, "k_min": kmin, **n}
 
     # --- what one shared trip would show --------------------------------------------------------------
     def trips(self):
@@ -152,6 +216,8 @@ class Workspace:
 
 
 def handler(ws, key, port):
+    talking = threading.Lock()
+
     class H(BaseHTTPRequestHandler):
         def reply(self, body, ctype="application/json", code=200, headers=()):
             if not isinstance(body, (bytes, str)):
@@ -207,23 +273,39 @@ def handler(ws, key, port):
                 self.reply({"error": str(e) or type(e).__name__}, code=400)
 
         def api(self, path, q):
+            def publishing(step, zones):
+                if not ws.link:
+                    return None
+                try:
+                    with talking:           # two tabs saving at once take turns
+                        return step(zones)
+                except (publisher.Unreachable, ValueError) as e:
+                    return {"name": ws.link["name"], "error": str(e), "refused": isinstance(e, ValueError)}
             if path == "/api/state":
-                return {"zones": ws.saved(), "file": ws.path, "trips": ws.trips(), "trips_dir": ws.trips_dir,
-                        "public": ws.squares is not None, "defaults": share.DEFAULTS}
+                return {"zones": ws.saved(), "file": ws.path, "trips": ws.trips(), "trips_dir": ws.trips_dir, "handle": ws.cfg.get("handle", ""),
+                        "public": ws.public() is not None, "publisher": ws.link and ws.link["name"], "defaults": share.DEFAULTS}
             zones = clean_zones(q["zones"])
             if path == "/api/save":
-                ws.save(zones)
-                return {"saved": len(zones)}
+                ws.save(zones)              # here first, so a server that's down can't lose your work
+                return {"saved": len(zones), "publisher": publishing(ws.send, zones)}
+            if path == "/api/publisher":
+                return {"publisher": publishing(ws.meet, zones), "public": ws.public() is not None}
+            if path == "/api/copies":
+                return {"unsafe": ws.unsafe_copies(zones)}
             if path == "/api/preview":
                 if q.get("trip"):
                     return ws.preview_trip(q["trip"], zones, q.get("options", {}))
-                return ws.preview_public(zones) if ws.squares is not None else {}
+                return ws.preview_public(zones) if ws.public() else {}
             if path == "/api/share":
                 name = q.get("handle", "")
                 if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}", name):
                     raise ValueError("Use letters, numbers and dashes for your name. Your GitHub username works.")
-                return share.share(ws.trip(q["trip"]), os.path.join(ws.contrib, name), zones,
+                made = share.share(ws.trip(q["trip"]), os.path.join(ws.contrib, name), zones,
                                    clean_options(q.get("options", {})), ws.g)
+                if ws.cfg.get("handle") != name:        # so we know which copies in contrib/ are yours
+                    ws.cfg["handle"] = name
+                    ws.save(ws.saved())
+                return made
             raise ValueError("no such action")
 
         def log_message(self, *a):
@@ -246,10 +328,12 @@ def main():
     ap.add_argument("--config", default=mine if os.path.isfile(mine) else home,
                     help="where your zones are kept (default: publish/config.json if you have one, else ~/.car-daq/zones.json)")
     ap.add_argument("--trips", default=os.path.join(REPO, "analysis", "data", "raw"), help="folder of original trips")
+    ap.add_argument("--publisher", default=publisher.LINK, help="file describing the computer that publishes your map, if it isn't this one")
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--no-browser", action="store_true", help="print the link instead of opening it")
     a = ap.parse_args()
-    srv, link = serve(Workspace(a.config, a.trips, os.path.join(REPO, "contrib")), a.port)
+    srv, link = serve(Workspace(a.config, a.trips, os.path.join(REPO, "contrib"),
+                                publisher.load(a.publisher)), a.port)
     print(f"Privacy zones: {link}\nZones file:    {a.config}\nCtrl+C to stop.", flush=True)
     if not a.no_browser:
         webbrowser.open(link)
